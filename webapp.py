@@ -243,6 +243,31 @@ def list_mangas() -> list[dict]:
     return mangas
 
 
+def agora(limit: int = 3) -> dict:
+    """What to read right now: chapters in progress first, then the pinned queue, then whatever has unread chapters.
+    Kept small on purpose: the Android launcher shows it on the home screen."""
+    items = []
+    mangas = [m for m in list_mangas() if not m["paused"]]
+    started = sorted((m for m in mangas if m["started"]), key=lambda m: -(m["last_read"] or 0))
+    if started:
+        pool, mode = started, "continue"
+    else:
+        pool = sorted((m for m in mangas if m["chapters"] > 0),
+                      key=lambda m: (m["queue"] < 0, m["queue"] if m["queue"] >= 0 else 0, m["chapters"]))
+        mode = "next"
+    for m in pool[:limit]:
+        f = m["started"]["file"] if m["started"] else m["next"]
+        match = re.search(r"(\d+(?:\.\d+)?)", f or "")
+        items.append({
+            "title": m["title"],
+            "chapter": str(float(match.group(1)) if "." in match.group(1) else int(match.group(1))) if match else "",
+            "page": m["started"]["page"] + 1 if m["started"] else 0,
+            "total": m["started"]["total"] if m["started"] else 0,
+            "unread": m["chapters"],
+        })
+    return {"mode": mode, "items": items, "backlog": sum(m["chapters"] for m in mangas)}
+
+
 def stats() -> dict:
     now = time.time()
     log = cached_json(md.READ_LOG_FILE, [])
@@ -562,6 +587,8 @@ class Handler(BaseHTTPRequestHandler):
         elif parsed.path == "/api/mangas":
             meta = md.load_meta()
             self._json(200, {"mangas": list_mangas(), "downloading": md.run_lock_busy(), "run": meta.get("run"), "now": time.time()})
+        elif parsed.path == "/api/agora":
+            self._json(200, agora())
         elif parsed.path == "/api/stats":
             self._json(200, stats())
         elif parsed.path == "/api/chapters":
