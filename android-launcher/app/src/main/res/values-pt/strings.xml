@@ -191,4 +191,9 @@
     <string name="update_needs_permission">Permita instalar por esta app e toque em Atualizar de novo</string>
     <string name="update_failed">Não foi possível aceder ao seu computador</string>
     <string name="update_installing">A abrir o instalador…</string>
+    <string name="quiet_row">Horário silencioso: %1$s</string>
+    <string name="event_row">Próximo evento na home: %1$s</string>
+    <string name="event_permission">Permita o acesso à agenda para mostrar o seu próximo evento</string>
+    <string name="copied_result">Copiado</string>
+    <string name="shortcut_manga">Abrir a app de mangás</string>
 </resources><!-- Portuguese -->

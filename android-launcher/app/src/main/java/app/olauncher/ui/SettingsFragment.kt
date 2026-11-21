@@ -92,6 +92,22 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
         when (view.id) {
             R.id.olauncherHiddenApps -> showHiddenApps()
             R.id.browserRow -> app.olauncher.helper.Browsers.choose(requireContext(), prefs) { populateSearchSettings() }
+            R.id.quietRow -> {
+                prefs.quietHours = (prefs.quietHours + 1) % 3
+                populateSearchSettings()
+            }
+            R.id.eventRow -> {
+                if (prefs.showNextEvent) {
+                    prefs.showNextEvent = false
+                } else if (androidx.core.content.ContextCompat.checkSelfPermission(requireContext(), android.Manifest.permission.READ_CALENDAR)
+                    == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    prefs.showNextEvent = true
+                } else {
+                    requireContext().showToast(getString(R.string.event_permission))
+                    calendarPermission.launch(android.Manifest.permission.READ_CALENDAR)
+                }
+                populateSearchSettings()
+            }
             R.id.updateRow -> app.olauncher.helper.Updater.run(requireContext()) { stage ->
                 if (_binding == null) return@run
                 val msg = when (stage) {
@@ -173,6 +189,8 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
         binding.browserRow.setOnClickListener(this)
         binding.engineRow.setOnClickListener(this)
         binding.updateRow.setOnClickListener(this)
+        binding.quietRow.setOnClickListener(this)
+        binding.eventRow.setOnClickListener(this)
         binding.updateRow.text = getString(R.string.update_row)
         binding.appInfo.setOnClickListener(this)
         binding.setLauncher.setOnClickListener(this)
@@ -569,7 +587,19 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
         tv.setPadding((14 * d).toInt(), (6 * d).toInt(), (14 * d).toInt(), (6 * d).toInt())
     }
 
+    private val calendarPermission = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
+        prefs.showNextEvent = granted
+        if (_binding != null) populateSearchSettings()
+    }
+
     private fun populateSearchSettings() {
+        val quiet = when (prefs.quietHours) {
+            1 -> "22:00 - 07:00"
+            2 -> "23:00 - 06:00"
+            else -> getString(R.string.option_off)
+        }
+        binding.quietRow.text = getString(R.string.quiet_row, quiet)
+        binding.eventRow.text = getString(R.string.event_row, getString(if (prefs.showNextEvent) R.string.option_on else R.string.option_off))
         val browser = app.olauncher.helper.Browsers.browserLabel(requireContext(), prefs) ?: getString(R.string.browser_not_set)
         binding.browserRow.text = getString(R.string.browser_label, browser)
         binding.engineRow.text = getString(R.string.engine_label, app.olauncher.helper.Browsers.engineName(requireContext(), prefs))

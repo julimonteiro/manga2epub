@@ -68,6 +68,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     is AppModel.PinnedShortcut -> launchShortcut(appModel)
                     is AppModel.App -> {
                         prefs.addRecentApp(appModel.appPackage, appModel.user.toString())
+                        prefs.markUsed(appModel.appPackage)
                         launchApp(appModel.appPackage, appModel.activityClassName, appModel.user)
                     }
 

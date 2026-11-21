@@ -80,6 +80,21 @@
                 tools:text=" · 24°"
                 tools:visibility="visible" />
         </LinearLayout>
+
+        <TextView
+            android:id="@+id/nextEvent"
+            style="@style/TextDefault"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:alpha="0.7"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:paddingHorizontal="3dp"
+            android:textSize="@dimen/date_size"
+            android:visibility="gone"
+            tools:text="14:30  Standup"
+            tools:visibility="visible" />
     </LinearLayout>
 
 

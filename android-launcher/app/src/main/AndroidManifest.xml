@@ -22,6 +22,8 @@
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <!-- Lets the Update row in settings install a new build downloaded from your own machine -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Only to show the next event under the date, when you turn that on in settings; read on the phone, never sent anywhere -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
     <!--Used only for opening alarm app-->
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <!--Used for Private Space support on Android 15+-->

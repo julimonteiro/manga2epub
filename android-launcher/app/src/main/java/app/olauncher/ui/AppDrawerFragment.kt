@@ -27,6 +27,7 @@ import app.olauncher.data.Prefs
 import app.olauncher.databinding.FragmentAppDrawerBinding
 import app.olauncher.helper.AppIcons
 import app.olauncher.helper.Browsers
+import app.olauncher.helper.Calc
 import app.olauncher.helper.deletePinnedShortcut
 import app.olauncher.helper.hideKeyboard
 import app.olauncher.helper.isEinkDisplay
@@ -104,7 +105,7 @@ class AppDrawerFragment : BaseFragment() {
     private fun initSearch() {
         binding.search.setOnQueryTextListener(object : SearchView.OnQueryTextListener {
             override fun onQueryTextSubmit(query: String?): Boolean {
-                if (flag == Constants.FLAG_SEARCH && adapter.itemCount == 0) searchWeb(query.orEmpty())
+                if (flag == Constants.FLAG_SEARCH && adapter.itemCount == 0) onWebRow(query.orEmpty())
                 else adapter.launchFirstInList()
                 return true
             }
@@ -128,7 +129,30 @@ class AppDrawerFragment : BaseFragment() {
     private fun updateWebRow(query: String) {
         if (flag != Constants.FLAG_SEARCH) return
         binding.webSearchRow.visibility = if (query.isBlank()) View.GONE else View.VISIBLE
-        binding.webSearchRow.text = getString(R.string.web_search_for, query.trim())
+        val calc = Calc.format(query)
+        binding.webSearchRow.text = when {
+            calc != null -> "= $calc"
+            Browsers.isMangaShortcut(query) -> getString(R.string.shortcut_manga)
+            else -> getString(R.string.web_search_for, query.trim())
+        }
+    }
+
+    // the row under the search box: copies a calculator result, opens the manga app, or searches the web
+    private fun onWebRow(query: String) {
+        val ctx = requireContext()
+        val calc = Calc.format(query)
+        when {
+            calc != null -> {
+                (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                    .setPrimaryClip(android.content.ClipData.newPlainText("result", calc))
+                ctx.showToast(getString(R.string.copied_result))
+            }
+            Browsers.isMangaShortcut(query) -> {
+                Browsers.openManga(ctx, prefs)
+                findNavController().popBackStack(R.id.mainFragment, false)
+            }
+            else -> searchWeb(query)
+        }
     }
 
     private fun searchWeb(query: String) {
@@ -262,6 +286,7 @@ class AppDrawerFragment : BaseFragment() {
             }
         )
         adapter.recentKeys = prefs.recentApps
+        adapter.isStale = { prefs.isStale(it) }
 
         val spans = if (resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) 8 else 4
         adapter.onListChanged = { refreshIndex() }
@@ -398,7 +423,7 @@ class AppDrawerFragment : BaseFragment() {
     }
 
     private fun initClickListeners() {
-        binding.webSearchRow.setOnClickListener { searchWeb(binding.search.query.toString()) }
+        binding.webSearchRow.setOnClickListener { onWebRow(binding.search.query.toString()) }
         binding.appRename.setOnClickListener {
             val name = binding.search.query.toString().trim()
             if (name.isEmpty()) {

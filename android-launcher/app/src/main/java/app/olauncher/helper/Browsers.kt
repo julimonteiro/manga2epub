@@ -50,7 +50,7 @@ object Browsers {
 
     private fun open(context: Context, prefs: Prefs, query: String): Boolean {
         val text = query.trim()
-        val url = if (DOMAIN.matches(text) && !text.contains(' '))
+        val url = shortcutUrl(text) ?: if (DOMAIN.matches(text) && !text.contains(' '))
             (if (text.startsWith("http", true)) text else "https://$text")
         else ENGINES[prefs.searchEngine.coerceIn(0, 1)] + URLEncoder.encode(text, "UTF-8")
         return try {
@@ -69,5 +69,38 @@ object Browsers {
         if (browserLabel(context, prefs) == null) {
             choose(context, prefs) { if (open(context, prefs, query)) onOpened() }
         } else if (open(context, prefs, query)) onOpened()
+    }
+
+    /** "!w term", "!yt term" and "!maps term" open that site's search directly. */
+    fun shortcutUrl(text: String): String? {
+        if (!text.startsWith("!")) return null
+        val space = text.indexOf(' ')
+        val key = (if (space < 0) text.substring(1) else text.substring(1, space)).lowercase()
+        val rest = URLEncoder.encode(if (space < 0) "" else text.substring(space + 1).trim(), "UTF-8")
+        return when (key) {
+            "w" -> "https://" + java.util.Locale.getDefault().language + ".wikipedia.org/w/index.php?search=" + rest
+            "yt" -> "https://www.youtube.com/results?search_query=$rest"
+            "maps" -> "https://www.google.com/maps/search/$rest"
+            else -> null
+        }
+    }
+
+    fun isMangaShortcut(text: String) = text.trim().lowercase() == "!m"
+
+    /** Opens the manga app and remembers the hour, so the home card knows when you usually read. */
+    fun openManga(context: Context, prefs: Prefs) {
+        try {
+            val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as android.content.pm.LauncherApps
+            val user = android.os.Process.myUserHandle()
+            val activity = launcherApps.getActivityList("dev.jcmonteiro.mangakindle", user).firstOrNull()
+            if (activity == null) {
+                context.showToast(context.getString(R.string.agora_app_missing))
+            } else {
+                prefs.recordMangaOpen(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY))
+                launcherApps.startMainActivity(activity.componentName, user, null, null)
+            }
+        } catch (e: Exception) {
+            context.showToast(context.getString(R.string.agora_app_missing))
+        }
     }
 }

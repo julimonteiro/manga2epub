@@ -224,4 +224,9 @@
     <string name="update_needs_permission">Allow installs for this app, then tap Update again</string>
     <string name="update_failed">Could not reach your machine</string>
     <string name="update_installing">Opening installer…</string>
+    <string name="quiet_row">Quiet hours: %1$s</string>
+    <string name="event_row">Next event on home: %1$s</string>
+    <string name="event_permission">Allow calendar access to show your next event</string>
+    <string name="copied_result">Copied</string>
+    <string name="shortcut_manga">Open the manga app</string>
 </resources>

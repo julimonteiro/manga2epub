@@ -175,6 +175,52 @@ class Prefs(context: Context) {
         recentApps = (listOf(entry) + recentApps.filter { it != entry }).take(5)
     }
 
+
+    // 0 = off, 1 = 22:00-07:00, 2 = 23:00-06:00: the home gets calmer
+    var quietHours: Int
+        get() = prefs.getInt("QUIET_HOURS", 0)
+        set(value) = prefs.edit { putInt("QUIET_HOURS", value).apply() }
+
+    // the next calendar event shown under the date (needs calendar permission)
+    var showNextEvent: Boolean
+        get() = prefs.getBoolean("SHOW_NEXT_EVENT", false)
+        set(value) = prefs.edit { putBoolean("SHOW_NEXT_EVENT", value).apply() }
+
+    // how often the manga app is opened, per hour of day (24 comma separated counts)
+    private fun mangaCounts(): IntArray {
+        val parts = (prefs.getString("MANGA_HOURS", "") ?: "").split(",")
+        return IntArray(24) { parts.getOrNull(it)?.toIntOrNull() ?: 0 }
+    }
+
+    fun recordMangaOpen(hour: Int) {
+        val c = mangaCounts()
+        c[hour.coerceIn(0, 23)]++
+        prefs.edit { putString("MANGA_HOURS", c.joinToString(",")).apply() }
+    }
+
+    // true while there is too little history to know, or when you usually read around this hour
+    fun mangaLikelyAt(hour: Int): Boolean {
+        val c = mangaCounts()
+        val total = c.sum()
+        if (total < 8) return true
+        val near = c[(hour + 23) % 24] + c[hour] + c[(hour + 1) % 24]
+        return near * 100 >= total * 15
+    }
+
+    // apps not opened for two months fade in the drawer; the clock starts when the app is first seen
+    fun markUsed(appPackage: String) = prefs.edit { putLong("USED_$appPackage", System.currentTimeMillis()).apply() }
+
+    fun isStale(appPackage: String): Boolean {
+        val now = System.currentTimeMillis()
+        val seen = prefs.getLong("SEEN_$appPackage", 0L)
+        if (seen == 0L) {
+            prefs.edit { putLong("SEEN_$appPackage", now).apply() }
+            return false
+        }
+        val base = maxOf(seen, prefs.getLong("USED_$appPackage", 0L))
+        return now - base > 60L * 24 * 3600 * 1000
+    }
+
     // the app opened by tapping the temperature; chosen by the user the first time
     var weatherAppPackage: String
         get() = prefs.getString("WEATHER_APP_PACKAGE", "").toString()

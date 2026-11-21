@@ -77,6 +77,9 @@ class AppDrawerAdapter(
     // "package<TAB>user" of the apps opened last, newest first; shown on the empty search screen
     var recentKeys: List<String> = emptyList()
 
+    // apps not opened for a long time fade in the plain drawer (not while searching)
+    var isStale: (String) -> Boolean = { false }
+
     // 0 = all apps, 1 = personal profile, 2 = work profile
     var profileFilter = 0
     var lastQuery: CharSequence? = null
@@ -144,6 +147,11 @@ class AppDrawerAdapter(
                     appHideListener,
                     appRenameListener
                 )
+            }
+            if (holder is ViewHolder) {
+                val stale = flag == Constants.FLAG_LAUNCH_APP && lastQuery.isNullOrBlank() &&
+                        appModel.appPackage.isNotEmpty() && isStale(appModel.appPackage)
+                holder.itemView.alpha = if (stale) 0.45f else 1f
             }
         } catch (e: Exception) {
             e.printStackTrace()

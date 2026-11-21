@@ -353,6 +353,71 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
         applyWorkContext()
         populateOnCall()
         populateAgora()
+        applyQuietHours()
+        populateNextEvent()
+    }
+
+    private fun isQuietHours(): Boolean {
+        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        return when (prefs.quietHours) {
+            1 -> hour >= 22 || hour < 7
+            2 -> hour >= 23 || hour < 6
+            else -> false
+        }
+    }
+
+    // At night the clock, date and apps soften; nothing else changes.
+    private fun applyQuietHours() {
+        val a = if (isQuietHours()) 0.5f else 1f
+        listOf(binding.binaryClock, binding.clock, binding.dateRow, binding.nextEvent, binding.homeAppsLayout)
+            .forEach { it.animate().alpha(a).setDuration(250).start() }
+    }
+
+    // The next event today from the calendar, only when you turned it on and allowed calendar access.
+    private fun populateNextEvent() {
+        val ctx = requireContext()
+        val tv = binding.nextEvent
+        val allowed = androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.READ_CALENDAR) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (!prefs.showNextEvent || !allowed) {
+            tv.visibility = View.GONE
+            return
+        }
+        kotlin.concurrent.thread(name = "next-event") {
+            val text = try {
+                val now = System.currentTimeMillis()
+                val end = java.util.Calendar.getInstance().apply {
+                    set(java.util.Calendar.HOUR_OF_DAY, 23); set(java.util.Calendar.MINUTE, 59)
+                }.timeInMillis
+                val uri = android.provider.CalendarContract.Instances.CONTENT_URI.buildUpon()
+                    .appendPath(now.toString()).appendPath(end.toString()).build()
+                ctx.contentResolver.query(
+                    uri,
+                    arrayOf(
+                        android.provider.CalendarContract.Instances.TITLE,
+                        android.provider.CalendarContract.Instances.BEGIN,
+                        android.provider.CalendarContract.Instances.ALL_DAY,
+                    ),
+                    null, null, android.provider.CalendarContract.Instances.BEGIN + " ASC"
+                )?.use { c ->
+                    var found: String? = null
+                    while (found == null && c.moveToNext()) {
+                        if (c.getInt(2) == 1) continue
+                        val title = c.getString(0)?.takeIf { it.isNotBlank() } ?: continue
+                        val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(c.getLong(1)))
+                        found = "$time  $title"
+                    }
+                    found
+                }
+            } catch (e: Exception) {
+                null
+            }
+            activity?.runOnUiThread {
+                if (_binding == null) return@runOnUiThread
+                binding.nextEvent.text = text
+                binding.nextEvent.visibility = if (text == null) View.GONE else View.VISIBLE
+            }
+        }
     }
 
     private fun populateHomeApps(appCountUpdated: Boolean) {
@@ -501,7 +566,8 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
 
     // The "Now" card: what to read next, from the user's own manga server. Hidden while on call or during work hours.
     private fun populateAgora() {
-        val show = !onCallActive() && !(prefs.workHoursPreset != 0 && isWorkTime())
+        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        val show = !onCallActive() && !(prefs.workHoursPreset != 0 && isWorkTime()) && !isQuietHours() && prefs.mangaLikelyAt(hour)
         if (!show) {
             binding.agoraCard.visibility = View.GONE
             binding.homeAppsLayout.setPadding(binding.homeAppsLayout.paddingLeft, binding.homeAppsLayout.paddingTop, binding.homeAppsLayout.paddingRight, 48.dpToPx())
@@ -532,18 +598,7 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
         binding.homeAppsLayout.setPadding(binding.homeAppsLayout.paddingLeft, binding.homeAppsLayout.paddingTop, binding.homeAppsLayout.paddingRight, 200.dpToPx())
     }
 
-    private fun openMangasApp() {
-        val ctx = requireContext()
-        try {
-            val launcherApps = ctx.getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
-            val user = android.os.Process.myUserHandle()
-            val activity = launcherApps.getActivityList("dev.jcmonteiro.mangakindle", user).firstOrNull()
-            if (activity == null) ctx.showToast(getString(R.string.agora_app_missing))
-            else launcherApps.startMainActivity(activity.componentName, user, null, null)
-        } catch (e: Exception) {
-            ctx.showToast(getString(R.string.agora_app_missing))
-        }
-    }
+    private fun openMangasApp() = app.olauncher.helper.Browsers.openManga(requireContext(), prefs)
 
     // On call only makes sense while the work profile is running
     private fun onCallActive() = prefs.onCallOn && app.olauncher.helper.hasActiveWorkProfile(requireContext())
