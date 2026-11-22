@@ -172,7 +172,7 @@ class Prefs(context: Context) {
 
     fun addRecentApp(appPackage: String, userString: String) {
         val entry = "$appPackage\t$userString"
-        recentApps = (listOf(entry) + recentApps.filter { it != entry }).take(5)
+        recentApps = (listOf(entry) + recentApps.filter { it != entry }).take(4)
     }
 
 
