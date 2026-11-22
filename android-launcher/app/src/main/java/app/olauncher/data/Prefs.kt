@@ -167,7 +167,7 @@ class Prefs(context: Context) {
 
     // last launched apps, newest first; entries are "package<TAB>user"
     var recentApps: List<String>
-        get() = (prefs.getString("RECENT_APPS", "") ?: "").split("\n").filter { it.isNotBlank() }
+        get() = (prefs.getString("RECENT_APPS", "") ?: "").split("\n").filter { it.isNotBlank() }.take(4)
         set(value) = prefs.edit { putString("RECENT_APPS", value.joinToString("\n")).apply() }
 
     fun addRecentApp(appPackage: String, userString: String) {
