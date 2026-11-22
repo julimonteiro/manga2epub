@@ -16,3 +16,6 @@ new_chapters.json
 .state.lock
 library_meta.json
 read_log.json
+recs_cache.json
+related_cache.json
+releases_cache.json

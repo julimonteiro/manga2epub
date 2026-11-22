@@ -373,6 +373,7 @@ def build() -> dict:
     out = {
         "built": now, "sig": _signature(lib), "items": results[:MAX_RESULTS],
         "matched": sum(1 for u, e in known.items() if e["media"] and u in weights), "library": len(weights) - len(hist), "taste": top_tags,
+        "profile": {k: round(v, 4) for k, v in profile.items()}, "idf": {k: round(v, 3) for k, v in idf.items()},
         "metas": metas, "hmetas": hmetas, "v": CACHE_VERSION,
     }
     _save_cache(out)
@@ -395,7 +396,7 @@ def recommendations() -> dict:
     global _building
     lib = _library()
     cache = _load_cache()
-    fresh = cache and cache.get("sig") == _signature(lib) and time.time() - cache.get("built", 0) < RESULT_TTL
+    fresh = cache and "profile" in cache and cache.get("sig") == _signature(lib) and time.time() - cache.get("built", 0) < RESULT_TTL
     with _lock:
         if not fresh and not _building and (lib or load_history()):
             _building = True
@@ -408,6 +409,153 @@ def recommendations() -> dict:
         "dropped": sum(1 for h in load_history() if h.get("status") == "dropped"),
         "matched": cache.get("matched", 0), "library": sum(1 for m in lib if m["active"]), "taste": cache.get("taste", []),
     }
+
+
+# ── related to one manga ──
+RELATED_FILE = ROOT / "related_cache.json"
+RELATED_TTL = 3 * 86400
+HOP2_WEIGHT = 0.35      # suggestions of the suggestions: wider than one list, still tied to the manga
+HOP2_FROM = 4           # how many first-hop suggestions are expanded
+
+
+def _rec_nodes(media_id: int) -> list[dict]:
+    nodes = _post(RECS_Q, {"id": media_id})["Media"]["recommendations"]["nodes"]
+    time.sleep(0.5)
+    return [{"rating": n["rating"], **_slim(n["mediaRecommendation"])} for n in nodes
+            if n.get("mediaRecommendation") and n["rating"] and n["rating"] > 0 and n["mediaRecommendation"].get("type") == "MANGA"]
+
+
+def related(url: str | None = None, media_id: int | None = None) -> dict:
+    """Mangas like one specific manga: what readers of it also read (and, one step further, what readers of
+    those read), ranked by how close their genres and tags are to that manga alone. Independent from the
+    taste profile of the library, so every manga you open gives a different list."""
+    cache = _load_cache()
+    media = None
+    title = ""
+    if url:
+        state = md.load_state()
+        title = state.get(url, {}).get("title") or url.rstrip("/").split("/")[-1].replace("-", " ").title()
+        entry = cache.get("metas", {}).get(url)
+        if entry and entry.get("title") == title and entry.get("media"):
+            media = entry["media"]
+        else:
+            found = _match(title, _post(SEARCH_Q, {"s": title})["Page"]["media"])
+            media = _slim(found) if found else None
+    elif media_id:
+        media = _slim(_post("query($id:Int){Media(id:$id,type:MANGA){%s}}" % _FIELDS, {"id": media_id})["Media"])
+        title = media["title"]
+    if not media:
+        return {"title": title, "items": [], "error": "not_found"}
+
+    try:
+        store = json.loads(RELATED_FILE.read_text())
+    except (OSError, ValueError):
+        store = {}
+    hit = store.get(str(media["id"]))
+    skip = {e["media"]["id"] for e in cache.get("metas", {}).values() if e.get("media")} | {h["id"] for h in load_history()} | {media["id"]}
+    if hit and time.time() - hit["ts"] < RELATED_TTL:
+        items = [i for i in hit["items"] if i["id"] not in skip]
+        return {"title": media["title"], "cover": media["cover"], "items": items}
+
+    cands: dict[int, dict] = {}
+    first = _rec_nodes(media["id"])
+    for r in first:
+        if r["id"] in skip or r["adult"]:
+            continue
+        cands[r["id"]] = {**r, "collab": math.log1p(r["rating"])}
+    for seed in sorted(first, key=lambda r: -r["rating"])[:HOP2_FROM]:
+        for r in _rec_nodes(seed["id"]):
+            if r["id"] in skip or r["adult"] or r["id"] == seed["id"]:
+                continue
+            c = cands.setdefault(r["id"], {**r, "collab": 0.0})
+            c["collab"] += HOP2_WEIGHT * math.log1p(r["rating"])
+
+    docs = [media] + list(cands.values())
+    df: dict[str, int] = {}
+    for d in docs:
+        for k in {"g:" + g for g in d["genres"]} | {"t:" + t["n"] for t in d["tags"]}:
+            df[k] = df.get(k, 0) + 1
+    idf = {k: math.log((1 + len(docs)) / (1 + n)) + 1 for k, n in df.items()}
+    mv = _vector(media, idf)
+    own = {t["n"] for t in media["tags"]} | set(media["genres"])
+    max_collab = max((c["collab"] for c in cands.values()), default=1) or 1
+    items = []
+    for c in cands.values():
+        final = (0.55 * c["collab"] / max_collab + 0.45 * _cosine(_vector(c, idf), mv)) * (0.92 + 0.08 * c["score"] / 100)
+        shared = [t["n"] for t in sorted(c["tags"], key=lambda t: -t["r"]) if t["n"] in own][:3]
+        items.append({
+            "id": c["id"], "title": c["title"], "alt": c["alt"], "names": c["names"], "cover": c["cover"], "url": c["url"],
+            "genres": c["genres"][:3], "score": c["score"], "match": round(min(final / 0.8, 1) * 100),
+            "because": [media["title"]], "note": "Similar to " + media["title"], "shared": shared or [g for g in c["genres"] if g in own][:3], "_f": final,
+        })
+    items.sort(key=lambda r: -r["_f"])
+    for r in items:
+        del r["_f"]
+    items = items[:MAX_RESULTS]
+    store[str(media["id"])] = {"ts": time.time(), "items": items}
+    tmp = RELATED_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(store, ensure_ascii=False))
+    tmp.replace(RELATED_FILE)
+    return {"title": media["title"], "cover": media["cover"], "items": items}
+
+
+# ── new releases ──
+RELEASES_FILE = ROOT / "releases_cache.json"
+RELEASES_TTL = 6 * 3600
+RELEASES_DAYS = 120
+RELEASES_Q = (
+    "query($d:FuzzyDateInt){Page(perPage:50){media(type:MANGA,format:MANGA,status:RELEASING,countryOfOrigin:JP,isAdult:false,"
+    "startDate_greater:$d,sort:POPULARITY_DESC){%s startDate{year month} chapters}}}" % _FIELDS
+)
+MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+
+def releases() -> dict:
+    """Manga that started publishing in the last months, with how likely you are to like each one
+    (similarity to the taste profile built from what you read)."""
+    if "profile" not in _load_cache():
+        recommendations()  # starts the background build that creates the taste profile
+    cache = _load_cache()
+    profile, idf = cache.get("profile") or {}, cache.get("idf") or {}
+    try:
+        store = json.loads(RELEASES_FILE.read_text())
+    except (OSError, ValueError):
+        store = {}
+    if not store.get("items") or time.time() - store.get("ts", 0) > RELEASES_TTL:
+        since = time.strftime("%Y%m%d", time.localtime(time.time() - RELEASES_DAYS * 86400))
+        raw = []
+        for m in _post(RELEASES_Q, {"d": int(since)})["Page"]["media"]:
+            sd = m.get("startDate") or {}
+            y, mo = sd.get("year") or 0, sd.get("month") or 0
+            now_t = time.localtime()
+            if (now_t.tm_year * 12 + now_t.tm_mon) - (y * 12 + mo) > RELEASES_DAYS // 30 + 1:
+                continue  # AniList sometimes keeps an old start date on re-listed series
+            raw.append({**_slim(m), "year": sd.get("year"), "month": sd.get("month"), "chapters": m.get("chapters") or 0})
+        store = {"ts": time.time(), "items": raw}
+        tmp = RELEASES_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(store, ensure_ascii=False))
+        tmp.replace(RELEASES_FILE)
+    skip = {e["media"]["id"] for e in cache.get("metas", {}).values() if e.get("media")} | {h["id"] for h in load_history()}
+    top = [k[2:] for k, _ in sorted(profile.items(), key=lambda kv: -kv[1]) if k.startswith("t:")][:8]
+    out = []
+    for m in store["items"]:
+        if m["id"] in skip or m["adult"]:
+            continue
+        cos = _cosine(_vector(m, idf), profile) if profile else 0.0
+        names = {t["n"] for t in m["tags"]} | set(m["genres"])
+        when = f'{MONTHS[m["month"] - 1]} {m["year"]}' if m.get("month") and m.get("year") else ""
+        note = "Started " + when if when else "New"
+        if m["chapters"]:
+            note += f' · {m["chapters"]} chapters'
+        out.append({
+            "id": m["id"], "title": m["title"], "alt": m["alt"], "names": m["names"], "cover": m["cover"], "url": m["url"],
+            "genres": m["genres"][:3], "score": m["score"], "match": round(min(cos / 0.7, 1) * 100) if profile else None,
+            "because": [], "note": note, "shared": [t for t in top if t in names][:3], "_c": cos + m["pop"] / 1e7,
+        })
+    out.sort(key=lambda r: -r["_c"])
+    for r in out:
+        del r["_c"]
+    return {"items": out[:40], "personalized": bool(profile), "building": (not profile) and _building}
 
 
 def _title_score(text: str, name: str) -> float:

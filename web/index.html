@@ -152,6 +152,8 @@ header.scrolled::after { opacity: .7; }
 .rec .acts .btn.main { flex: 1; }
 .rec .acts .btn.ghost { background: none; color: var(--on-variant); box-shadow: inset 0 0 0 1px var(--outline-var); }
 .rec.skel { height: 190px; background: linear-gradient(100deg, var(--c-low) 30%, var(--c-high) 50%, var(--c-low) 70%); background-size: 200% 100%; animation: sh 1.2s infinite; }
+.recseg { margin: 6px 16px 10px; max-width: 420px; }
+.fc.t { max-width: 200px; overflow: hidden; text-overflow: ellipsis; display: block; line-height: 32px; }
 .recbar { padding: 2px 20px 10px; color: var(--on-variant); font-size: 13px; line-height: 1.4; }
 .recbar b { color: var(--on-surface); font-weight: 500; }
 .note { text-align: center; color: var(--on-variant); padding: 56px 28px; line-height: 1.5; }
@@ -533,7 +535,9 @@ img { max-width: 100%; }
   <section class="view" id="v-now"><div class="pad" id="nowBody"></div></section>
   <section class="view" id="v-library" hidden><div id="grid"></div></section>
   <section class="view" id="v-discover" hidden>
+    <div class="seg recseg" id="recSeg" style="--n:2"><button data-m="you" class="on">For you</button><button data-m="new">New releases</button></div>
     <div class="recbar" id="recInfo"></div>
+    <div class="fchips pad2" id="recFocus"></div>
     <div class="fchips pad2" id="recChips"></div>
     <div id="recList"></div>
   </section>
@@ -621,6 +625,7 @@ img { max-width: 100%; }
       <button class="btn tonal" id="dRetry" hidden><span class="spin"></span><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 15-6.7L21 8M21 3v5h-5M21 12a9 9 0 0 1-15 6.7L3 16M3 21v-5h5"/></svg>Retry now</button>
       <div class="hint" style="margin:6px 4px 0">Removing deletes the list entry, the EPUBs and the Mihon copy.</div>
       <div class="err" id="delErr"></div>
+      <button class="btn tonal" id="dSimilar"><svg viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg>Find similar</button>
       <button class="btn danger" id="delGo"><span class="spin"></span><svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg><span id="delLabel">Remove manga</span></button>
     </div>
   </div>
@@ -1104,15 +1109,17 @@ $("dlClose").onclick = () => $("dlDlg").close();
 $("dlDlg").addEventListener("close", pollStatus);
 
 /* recommendations: built from the mangas you keep up with (the ones with a backlog are ignored) */
-let recs = [], recTimer = null, lastRecs = null, recGenre = "", recShown = 8;
+let recs = [], recTimer = null, lastRecs = null, recGenre = "", recShown = 8, recMode = "you", recFocus = null;
 function paintRecs(d) {
   const parts = [];
   if (d.library) parts.push(`${d.library} manga${d.library === 1 ? "" : "s"} you keep up with`);
   if (d.history) parts.push(`${d.history} you marked as read`);
   const dropNote = d.dropped ? ` · avoiding ${d.dropped} dropped` : "";
-  const info = parts.length
+  let info = parts.length
     ? `Based on ${parts.join(" and ")}${d.taste.length ? ` · you like ${d.taste.slice(0, 3).join(", ")}` : ""}${dropNote}`
     : "Read a few chapters of your mangas, or add your read history, and suggestions will show up here.";
+  if (recMode === "new") info = d.personalized ? "Started publishing in the last few months. The percentage is how likely you are to like each one, from what you read." : "Started publishing in the last few months. Percentages appear once your taste profile is ready.";
+  else if (recFocus) info = `Similar to ${recFocus.title}`;
   $("recInfo").textContent = d.building && !d.items.length ? "Finding manga for you… the first time takes a minute." : info;
   recs = d.items; lastRecs = d;
   const gs = {};
@@ -1126,10 +1133,10 @@ function paintRecs(d) {
   $("recList").innerHTML = vis.length ? vis.map(([r, i]) => `
     <article class="rec" style="--i:${Math.min(i, 8)}">
       <div class="top2">
-        <div class="cv"><img loading="lazy" src="${esc(r.cover)}" alt=""><span class="match">${r.match}%</span></div>
+        <div class="cv"><img loading="lazy" src="${esc(r.cover)}" alt="">${r.match == null ? "" : `<span class="match">${r.match}%</span>`}</div>
         <div class="t">
           <div class="name"><b>${esc(r.title)}</b><a href="${esc(r.url)}" target="_blank" rel="noopener" aria-label="Open on AniList">${EXT}</a></div>
-          <div class="why">Because you read <em>${r.because.map(esc).join("</em> and <em>")}</em></div>
+          <div class="why">${r.note ? esc(r.note) : `Because you read <em>${r.because.map(esc).join("</em> and <em>")}</em>`}</div>
           <div class="chips">${[...r.shared, ...r.genres.filter((g) => !r.shared.includes(g))].slice(0, 3).map((g) => `<span>${esc(g)}</span>`).join("")}</div>
         </div>
       </div>
@@ -1140,18 +1147,36 @@ function paintRecs(d) {
       </div>
     </article>`).join("") + (more ? `<button class="btn tonal morebtn" id="recMore">Show more</button>` : "")
     : (d.building ? Array(4).fill('<div class="rec skel"></div>').join("")
+      : d.error === "not_found" ? '<div class="note"><b>No match found</b>Could not find this manga on AniList.</div>'
       : d.error ? '<div class="note"><b>Could not reach AniList</b>Check your connection and try again later.</div>'
       : '<div class="note"><b>No suggestions yet</b>Keep reading, or add mangas you already read in the history.</div>');
 }
+function paintRecControls() {
+  document.querySelectorAll("#recSeg button").forEach((b) => b.classList.toggle("on", b.dataset.m === recMode));
+  const f = $("recFocus");
+  f.hidden = recMode !== "you";
+  if (recMode !== "you") return;
+  const list = [...mangas].filter((m) => m.last_read || m.started).sort((a, b) => (b.last_read || 0) - (a.last_read || 0)).slice(0, 14);
+  f.innerHTML = `<button class="fc${recFocus ? "" : " on"}" data-f="">For you</button>` + list.map((m) => `<button class="fc t${recFocus && recFocus.url === m.url ? " on" : ""}" data-f="${esc(m.url)}" title="Similar to ${esc(m.title)}">${esc(m.title)}</button>`).join("");
+}
 async function loadRecs() {
   clearTimeout(recTimer);
+  paintRecControls();
   try {
-    const d = await api("/api/recommendations");
+    const d = await api(recMode === "new" ? "/api/releases" : recFocus ? `/api/related?url=${encodeURIComponent(recFocus.url)}` : "/api/recommendations");
     if (view !== "discover") return;
     paintRecs(d);
     if (d.building) recTimer = setTimeout(loadRecs, 3000);
   } catch (e) { $("recInfo").textContent = e.message; }
 }
+const recLoading = () => { recGenre = ""; recShown = 8; $("recInfo").textContent = "Loading…"; $("recChips").innerHTML = ""; $("recList").innerHTML = Array(3).fill('<div class="rec skel"></div>').join(""); loadRecs(); };
+$("recSeg").addEventListener("click", (e) => { const b = e.target.closest("[data-m]"); if (!b || b.dataset.m === recMode) return; recMode = b.dataset.m; recLoading(); });
+$("recFocus").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-f]"); if (!b) return;
+  const m = mangas.find((x) => x.url === b.dataset.f);
+  recFocus = m ? { url: m.url, title: m.title } : null; recLoading();
+});
+$("dSimilar").onclick = () => { recMode = "you"; recFocus = { url: current.url, title: current.title }; $("detailDlg").close(); if (view === "discover") recLoading(); else setView("discover"); };
 $("recChips").addEventListener("click", (e) => { const b = e.target.closest("[data-g]"); if (!b || !lastRecs) return; recGenre = b.dataset.g; recShown = 8; paintRecs(lastRecs); });
 $("recList").addEventListener("click", async (e) => {
   if (e.target.closest("#recMore")) { recShown += 8; return paintRecs(lastRecs); }

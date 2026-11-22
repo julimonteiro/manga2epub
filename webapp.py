@@ -571,6 +571,20 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(502, {"error": "Could not reach AniList."})
         elif parsed.path == "/api/recommendations":
             self._json(200, recommender.recommendations())
+        elif parsed.path == "/api/releases":
+            try:
+                self._json(200, recommender.releases())
+            except Exception:
+                self._json(502, {"error": "Could not reach AniList."})
+        elif parsed.path == "/api/related":
+            q = parse_qs(parsed.query)
+            url = q.get("url", [""])[0]
+            try:
+                if url and url not in md.read_mangas_file():
+                    return self._json(404, {"error": "Manga not in the list."})
+                self._json(200, recommender.related(url=url or None, media_id=int(q.get("id", ["0"])[0]) or None))
+            except Exception:
+                self._json(502, {"error": "Could not reach AniList."})
         elif parsed.path == "/api/progress":
             url = parse_qs(parsed.query).get("url", [""])[0]
             self._json(200, {"progress": load_progress().get(url, {})})
