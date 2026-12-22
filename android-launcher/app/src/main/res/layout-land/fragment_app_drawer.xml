@@ -73,6 +73,23 @@
         android:textSize="15sp"
         android:visibility="gone" />
 
+    <TextView
+        android:id="@+id/playSearchRow"
+        style="@style/TextSmall"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="16dp"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/bg_search_pill"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:paddingHorizontal="22dp"
+        android:paddingVertical="16dp"
+        android:shadowRadius="0"
+        android:textColor="@color/colorAccent"
+        android:textSize="15sp"
+        android:visibility="gone" />
+
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"

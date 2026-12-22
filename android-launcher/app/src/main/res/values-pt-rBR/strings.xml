@@ -196,4 +196,5 @@
     <string name="event_permission">Permita o acesso à agenda para mostrar seu próximo evento</string>
     <string name="copied_result">Copiado</string>
     <string name="shortcut_manga">Abrir o app de mangás</string>
+    <string name="play_search_for">Buscar na Play Store por “%1$s”</string>
 </resources><!-- Portuguese -->

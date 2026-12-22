@@ -130,6 +130,8 @@ class AppDrawerFragment : BaseFragment() {
         if (flag != Constants.FLAG_SEARCH) return
         binding.webSearchRow.visibility = if (query.isBlank()) View.GONE else View.VISIBLE
         val calc = Calc.format(query)
+        binding.playSearchRow.visibility = if (query.isBlank() || calc != null || query.trim().startsWith("!")) View.GONE else View.VISIBLE
+        binding.playSearchRow.text = getString(R.string.play_search_for, query.trim())
         binding.webSearchRow.text = when {
             calc != null -> "= $calc"
             Browsers.isMangaShortcut(query) -> getString(R.string.shortcut_manga)
@@ -146,6 +148,9 @@ class AppDrawerFragment : BaseFragment() {
                 (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
                     .setPrimaryClip(android.content.ClipData.newPlainText("result", calc))
                 ctx.showToast(getString(R.string.copied_result))
+            }
+            Browsers.isPlayShortcut(query) -> {
+                if (Browsers.searchPlayStore(ctx, prefs, query)) findNavController().popBackStack(R.id.mainFragment, false)
             }
             Browsers.isMangaShortcut(query) -> {
                 Browsers.openManga(ctx, prefs)
@@ -424,6 +429,10 @@ class AppDrawerFragment : BaseFragment() {
 
     private fun initClickListeners() {
         binding.webSearchRow.setOnClickListener { onWebRow(binding.search.query.toString()) }
+        binding.playSearchRow.setOnClickListener {
+            if (Browsers.searchPlayStore(requireContext(), prefs, binding.search.query.toString()))
+                findNavController().popBackStack(R.id.mainFragment, false)
+        }
         binding.appRename.setOnClickListener {
             val name = binding.search.query.toString().trim()
             if (name.isEmpty()) {

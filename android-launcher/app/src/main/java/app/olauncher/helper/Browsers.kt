@@ -103,4 +103,30 @@ object Browsers {
             context.showToast(context.getString(R.string.agora_app_missing))
         }
     }
+
+    /** Searches apps in the Play Store app, or on its website when the app is missing. */
+    fun searchPlayStore(context: Context, prefs: Prefs, query: String): Boolean {
+        val q = query.trim().removePrefix("!ps").trim()
+        if (q.isEmpty()) return false
+        return try {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse("market://search?c=apps&q=" + URLEncoder.encode(q, "UTF-8")))
+                    .setPackage("com.android.vending").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            true
+        } catch (e: Exception) {
+            try {
+                context.startActivity(
+                    Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/search?c=apps&q=" + URLEncoder.encode(q, "UTF-8")))
+                        .apply { if (prefs.browserPackage.isNotEmpty()) setPackage(prefs.browserPackage) }
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                true
+            } catch (e2: Exception) {
+                false
+            }
+        }
+    }
+
+    fun isPlayShortcut(text: String) = text.trim().lowercase().let { it == "!ps" || it.startsWith("!ps ") }
 }

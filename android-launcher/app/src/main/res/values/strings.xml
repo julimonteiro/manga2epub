@@ -229,4 +229,5 @@
     <string name="event_permission">Allow calendar access to show your next event</string>
     <string name="copied_result">Copied</string>
     <string name="shortcut_manga">Open the manga app</string>
+    <string name="play_search_for">Search Play Store for “%1$s”</string>
 </resources>
