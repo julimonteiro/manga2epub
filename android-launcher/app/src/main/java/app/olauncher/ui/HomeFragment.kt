@@ -809,12 +809,12 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
 
             override fun onSwipeUp() {
                 super.onSwipeUp()
-                showAppList(Constants.FLAG_SEARCH)
+                expandNotificationDrawer(requireContext())
             }
 
             override fun onSwipeDown() {
                 super.onSwipeDown()
-                expandNotificationDrawer(requireContext())
+                showAppList(Constants.FLAG_SEARCH)
             }
 
             override fun onLongClick() {
@@ -860,12 +860,12 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
 
             override fun onSwipeUp() {
                 super.onSwipeUp()
-                showAppList(Constants.FLAG_SEARCH)
+                expandNotificationDrawer(requireContext())
             }
 
             override fun onSwipeDown() {
                 super.onSwipeDown()
-                expandNotificationDrawer(requireContext())
+                showAppList(Constants.FLAG_SEARCH)
             }
 
             override fun onLongClick(view: View) {
