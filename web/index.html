@@ -263,7 +263,7 @@ dialog::backdrop { background: var(--scrim); }
 /* reader */
 #reader { margin: 0; width: 100%; height: 100%; max-width: none; max-height: none; background: #000; color: #fff; overflow: auto; touch-action: pan-x pan-y; overscroll-behavior: contain; }
 #reader .bar span.zoom { font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 99px; background: rgba(255,255,255,.16); margin-right: 6px; }
-#reader .bar { position: fixed; top: 0; left: 0; right: 0; z-index: 2; display: flex; align-items: center; gap: 4px; padding: env(safe-area-inset-top) 12px 0 4px; min-height: calc(56px + env(safe-area-inset-top)); background: rgba(17,19,24,.88); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); color: #e2e2e9; transition: transform .25s; }
+#reader .bar { margin: 0; border-radius: 0; height: auto; position: fixed; top: 0; left: 0; right: 0; z-index: 2; display: flex; align-items: center; gap: 4px; padding: env(safe-area-inset-top) 12px 0 4px; min-height: calc(56px + env(safe-area-inset-top)); background: rgba(17,19,24,.88); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); color: #e2e2e9; transition: transform .25s; }
 #reader .bar .icon { color: #e2e2e9; }
 #reader .bar b { flex: 1; font-size: 16px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #reader .bar span { font-size: 13px; font-variant-numeric: tabular-nums; opacity: .8; }
@@ -739,6 +739,10 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
 };
 let mangas = [], lastJson = "", current = null, step = "search", mode = "all", armed = false;
+let goingBack = false;
+const dialogTrail = []; // open order of the dialogs; the last open one is on top
+const showModal = HTMLDialogElement.prototype.showModal;
+HTMLDialogElement.prototype.showModal = function () { dialogTrail.push(this); return showModal.call(this); };
 let loaded = false, runInfo = null, serverNow = Date.now() / 1000, statsData = null, view = "now";
 const prefs = { theme: LS.get("mk.theme", "system"), density: LS.get("mk.density", "3"), sort: LS.get("mk.sort", "az"), filter: "all", genre: "", notify: LS.get("mk.notify", "0") === "1" };
 
@@ -784,7 +788,9 @@ try { matchMedia("(prefers-color-scheme: dark)").addEventListener("change", appl
 
 /* ───────── tabs ───────── */
 const TITLES = { now: "Now", library: "Library", discover: "For you", stats: "Stats" };
+const viewTrail = []; // tabs visited, for the back gesture
 function setView(v) {
+  if (v !== view && !goingBack) viewTrail.push(view);
   view = v;
   document.querySelectorAll(".view").forEach((s) => { s.hidden = s.id !== `v-${v}`; });
   document.querySelectorAll("#nav button").forEach((b) => b.classList.toggle("on", b.dataset.tab === v));
@@ -1783,6 +1789,26 @@ $("addGo").onclick = async () => {
 };
 
 applyTheme();
+/* The Android app calls this on the back gesture. True when there was somewhere to go back to. */
+window.appBack = () => {
+  while (dialogTrail.length && !dialogTrail[dialogTrail.length - 1].open) dialogTrail.pop();
+  const dlg = dialogTrail[dialogTrail.length - 1];
+  if (dlg) {
+    if (!$("rLens").hidden) hideLens();
+    else if (dlg.id === "chaptersDlg" && selecting) setSelecting(false);
+    else {
+      const close = dlg.querySelector('[id$="Close"], [id$="Cancel"]'); // same as tapping its own button
+      if (close) close.click(); else dlg.close();
+    }
+    return true;
+  }
+  if (view === "now") return false;
+  let previous = viewTrail.pop();
+  while (previous === view) previous = viewTrail.pop();
+  goingBack = true; setView(previous || "now"); goingBack = false;
+  return true;
+};
+
 // the Android app keeps its own offline copy, and a service worker would answer around it
 if ("serviceWorker" in navigator) {
   if (phone) navigator.serviceWorker.getRegistrations().then((list) => list.forEach((r) => r.unregister())).catch(() => {});
