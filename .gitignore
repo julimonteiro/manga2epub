@@ -19,3 +19,8 @@ read_log.json
 recs_cache.json
 related_cache.json
 releases_cache.json
+.reader_cache/
+.balloons/
+samples/
+__pycache__/
+read_history.json

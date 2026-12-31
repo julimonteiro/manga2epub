@@ -20,7 +20,7 @@ import kotlin.concurrent.thread
 object Updater {
     private val SOURCES = listOf(
         "http://Julios-Mac-mini.local:8777/l.apk",
-        "http://192.168.15.4:8777/l.apk",
+        "http://192.168.15.3:8777/l.apk",
     )
 
     private val main = Handler(Looper.getMainLooper())

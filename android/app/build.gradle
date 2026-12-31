@@ -2,16 +2,29 @@ plugins {
     id 'com.android.application'
 }
 
+// Remote access settings live in android/local.properties (git-ignored), never in the repo:
+//   manga.remote=https://manga.jcmonteiro.dev
+//   manga.token=<contents of .webapp_token on the Mac>
+def localProps = new Properties()
+def localFile = rootProject.file('local.properties')
+if (localFile.exists()) localFile.withInputStream { localProps.load(it) }
+
 android {
     namespace 'dev.jcmonteiro.mangakindle'
     compileSdk 34
+
+    buildFeatures {
+        buildConfig true
+    }
 
     defaultConfig {
         applicationId 'dev.jcmonteiro.mangakindle'
         minSdk 26
         targetSdk 34
-        versionCode 1
-        versionName '1.0'
+        versionCode 2
+        versionName '1.1'
+        buildConfigField 'String', 'REMOTE_URL', "\"${localProps.getProperty('manga.remote', 'https://manga.jcmonteiro.dev')}\""
+        buildConfigField 'String', 'TOKEN', "\"${localProps.getProperty('manga.token', '')}\""
     }
 
     compileOptions {

@@ -17,7 +17,7 @@ object AgoraClient {
     data class Item(val title: String, val chapter: String, val page: Int, val total: Int, val unread: Int)
     data class Result(val mode: String, val items: List<Item>, val backlog: Int)
 
-    private val LOCAL = listOf("http://Julios-Mac-mini.local:8766", "http://192.168.15.4:8766")
+    private val LOCAL = listOf("http://Julios-Mac-mini.local:8766", "http://192.168.15.3:8766")
     private const val REFRESH_MS = 10 * 60 * 1000L
     private val executor = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())

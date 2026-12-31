@@ -1,4 +1,4 @@
-.PHONY: webapp webapp-service webapp-service-remove clean-read schedule unschedule export-mihon install run download download-all reset clean build clean-build help
+.PHONY: webapp webapp-service webapp-service-remove tunnel-service tunnel-service-remove clean-read schedule unschedule export-mihon install run download download-all reset clean build clean-build help
 
 # ── Default target ──
 help: ## Show available commands
@@ -45,6 +45,12 @@ webapp-service: ## Keep the web app running in the background (starts at login)
 
 webapp-service-remove: ## Stop and remove the web app background service
 	scripts/install_webapp_service.sh uninstall
+
+tunnel-service: ## Expose the web app at https://manga.jcmonteiro.dev (Cloudflare Tunnel, token required)
+	scripts/install_tunnel_service.sh
+
+tunnel-service-remove: ## Stop and remove the Cloudflare Tunnel service
+	scripts/install_tunnel_service.sh uninstall
 
 clean-read: ## Delete EPUBs of chapters Mihon marks as read (DRY=1 to preview)
 	python3 manga_downloader.py --clean-read $(if $(DRY),--dry-run)

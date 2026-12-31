@@ -79,6 +79,12 @@ make webapp           # or run it in the foreground
 
 Open `http://<mac-name>.local:8766` (or the Mac's local IP) from any device on the same Wi-Fi, then use "Add to Home screen". It is a grid with the covers, **+** to add a manga by pasting its mangapill link (all chapters, from a chapter, or only the next ones), and **✕** to remove one. Removing deletes the list entry, the download history, the EPUBs and the Mihon copy in `mihon/local/`.
 
+**Reader options.** The other buttons in the reader trim the white border around the pages and scroll automatically (tap the page to pause, use - and + for the speed). The screen stays on while reading in the Android app, or in a browser over https. The home screen starts with the chapter you read last.
+
+**Offline reading (Android app).** Opening a chapter saves it and the next two on the phone, and a chapter is removed from the phone once it is read. When neither the home network nor the public address answers, the app opens with the saved chapters; progress and read chapters are sent to the Mac on the next connection.
+
+**Balloon zoom.** The speech balloon button in the reader turns on guided reading (off by default, remembered per device): each tap enlarges the next balloon over the page, the following tap shows the full page again, and after the last balloon the next tap moves to the next page. Tap near the top of the screen for the menu. Balloons are read right to left, joined balloons count as one, and the images and EPUBs are not changed. Positions are computed on the Mac after a chapter is downloaded (or when a page is first read) and cached in `.balloons/`. Detection is heuristic: short or spiky balloons and sound effects can be missed.
+
 The app has no login, so anyone on the same network can use it. Run `python3 webapp.py --host 127.0.0.1` to keep it on this machine only.
 
 ## Delete chapters after reading in Mihon
@@ -188,6 +194,7 @@ make clean
 ```
 manga-kindle/
 ├── manga_downloader.py       # All logic: scraping, download, EPUB, and terminal UI
+├── balloons.py               # Speech balloon detection for the web reader
 ├── mangas.txt                # List of manga URLs to monitor
 ├── requirements.txt          # Python dependencies
 ├── .python-version           # Python version for pyenv
@@ -265,3 +272,13 @@ The site may have changed its HTML structure. Open an issue or check if the mang
 | `Pillow` | Image processing |
 | `EbookLib` | EPUB generation |
 | `rich` | Terminal UI, live dashboard, tables, and panels |
+
+## Xteink reader
+
+The web server also feeds the "Manga" screen of a CrossPoint fork on the Xteink X4. Home network only.
+
+- `GET /api/xteink/mangas`, `/api/xteink/chapters?id=`: unread mangas and chapters as tab separated text
+- `GET /api/xteink/chapter?id=&n=`: the chapter converted to XTCH (480x800, four gray levels), cached in `.reader_cache/` for 7 days
+- `POST /api/xteink/done` (`id`, `n`): the chapter was read; it is deleted like in the app
+
+Stroke darkness is set by `INK_GAMMA` in `xteink.py`.

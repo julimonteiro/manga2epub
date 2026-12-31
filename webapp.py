@@ -15,6 +15,7 @@ import argparse
 import json
 import os
 import hmac
+import io
 import re
 import secrets
 import shutil
@@ -29,8 +30,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from PIL import Image
+
+import balloons
 import manga_downloader as md
 import recommender
+import xteink
 
 ROOT = Path(__file__).resolve().parent
 WEB_DIR = ROOT / "web"
@@ -346,6 +351,33 @@ def read_page(path: Path, index: int) -> tuple[bytes, str]:
     return data, {"png": "image/png", "webp": "image/webp"}.get(ext, "image/jpeg")
 
 
+def trim_box(data: bytes) -> tuple[Image.Image, tuple[int, int, int, int]]:
+    """A page image and the area left after cutting its white border (with a small margin)."""
+    im = Image.open(io.BytesIO(data))
+    im.load()
+    ink = im.convert("L").point(lambda v: 255 if v < 235 else 0).getbbox()
+    if not ink:
+        return im, (0, 0, im.width, im.height)
+    margin = im.width // 100
+    return im, (max(ink[0] - margin, 0), max(ink[1] - margin, 0),
+                min(ink[2] + margin, im.width), min(ink[3] + margin, im.height))
+
+
+def trim_page(data: bytes) -> tuple[bytes, str]:
+    im, box = trim_box(data)
+    out = io.BytesIO()
+    im.crop(box).convert("RGB").save(out, "JPEG", quality=90)
+    return out.getvalue(), "image/jpeg"
+
+
+def trim_balloons(data: bytes, boxes: list[list[float]]) -> list[list[float]]:
+    """The same balloon positions, as fractions of the trimmed page."""
+    im, (left, top, right, bottom) = trim_box(data)
+    fit = lambda v, size, start, end: round(min(max((v * size - start) / (end - start), 0), 1), 4)
+    return [[fit(x0, im.width, left, right), fit(y0, im.height, top, bottom),
+             fit(x1, im.width, left, right), fit(y1, im.height, top, bottom)] for x0, y0, x1, y1 in boxes]
+
+
 def delete_read_chapter(url: str, file: str) -> dict:
     """Delete the EPUB of a chapter that was fully read. The download history keeps the
     chapter, so the downloader does not fetch it again."""
@@ -360,6 +392,35 @@ def delete_read_chapter(url: str, file: str) -> dict:
             save_progress(progress)
         md.log_read_chapter(url, title_of(url, state), Path(file).stem)
     return {"deleted": file}
+
+
+# ── Xteink reader (home network only) ──
+def reader_url(manga_id: str) -> str | None:
+    return next((u for u in md.read_mangas_file() if f"/manga/{manga_id}/" in u), None)
+
+
+def reader_chapters(url: str) -> dict[str, tuple[str, Path]]:
+    """Unread chapters on disk: number -> (file name, path), in reading order."""
+    found = {}
+    for name, path in chapter_paths(url).items():
+        m = re.match(r"Chapter (\d+(?:\.\d+)?)", name)
+        if m:
+            found[f"{float(m.group(1)):g}"] = (name, path)
+    return dict(sorted(found.items(), key=lambda kv: float(kv[0])))
+
+
+def reader_mangas() -> str:
+    """One line per manga with unread chapters: id, unread, title. Started ones first, then the queue."""
+    mangas = [m for m in list_mangas() if not m["paused"]]
+    mangas.sort(key=lambda m: (m["started"] is None, m["queue"] < 0, m["queue"], -(m["last_read"] or 0)))
+    lines = []
+    for m in mangas:
+        ident = re.search(r"/manga/(\d+)/", m["url"])
+        unread = len(reader_chapters(m["url"]))
+        if ident and unread:
+            title = " ".join(m["title"].split())
+            lines.append(f"{ident.group(1)}\t{unread}\t{title}\n")
+    return "".join(lines)
 
 
 def set_flag(url: str, key: str, value: bool) -> dict:
@@ -601,6 +662,8 @@ class Handler(BaseHTTPRequestHandler):
         elif parsed.path == "/api/mangas":
             meta = md.load_meta()
             self._json(200, {"mangas": list_mangas(), "downloading": md.run_lock_busy(), "run": meta.get("run"), "now": time.time()})
+        elif parsed.path.startswith("/api/xteink/"):
+            self._reader_get(parsed.path, parse_qs(parsed.query))
         elif parsed.path == "/api/agora":
             self._json(200, agora())
         elif parsed.path == "/api/stats":
@@ -610,7 +673,7 @@ class Handler(BaseHTTPRequestHandler):
             if url not in md.read_mangas_file():
                 return self._json(404, {"error": "Manga not in the list."})
             self._json(200, {"chapters": list_chapter_files(url)})
-        elif parsed.path in ("/api/pages", "/page"):
+        elif parsed.path in ("/api/pages", "/page", "/api/balloons"):
             query = parse_qs(parsed.query)
             url = query.get("url", [""])[0]
             path = chapter_paths(url).get(query.get("file", [""])[0]) if url in md.read_mangas_file() else None
@@ -619,7 +682,16 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 if parsed.path == "/api/pages":
                     return self._json(200, {"pages": len(chapter_pages(path))})
-                data, ctype = read_page(path, int(query.get("i", ["-1"])[0]))
+                index = int(query.get("i", ["-1"])[0])
+                trim = query.get("crop", [""])[0] == "1"
+                if parsed.path == "/api/balloons":
+                    boxes = balloons.page(path, index)
+                    if trim:
+                        boxes = trim_balloons(read_page(path, index)[0], boxes)
+                    return self._json(200, {"boxes": boxes})
+                data, ctype = read_page(path, index)
+                if trim:
+                    data, ctype = trim_page(data)
                 self.send_response(200)
                 self.send_header("Content-Type", ctype)
                 self.send_header("Content-Length", str(len(data)))
@@ -640,7 +712,67 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self._send(404, b"")
 
+    def _reader_get(self, path: str, query: dict):
+        if self._is_remote():
+            return self._send(403, b"Home network only.", "text/plain")
+        arg = lambda k: query.get(k, [""])[0]
+        if path == "/api/xteink/mangas":
+            return self._send(200, reader_mangas().encode(), "text/plain; charset=utf-8")
+        url = reader_url(arg("id")) if arg("id").isdigit() else None
+        if not url:
+            return self._send(404, b"Manga not in the list.", "text/plain")
+        chapters = reader_chapters(url)
+        if path == "/api/xteink/chapters":
+            body = "".join(f"{n}\n" for n in chapters)
+            return self._send(200, body.encode(), "text/plain; charset=utf-8")
+        if path == "/api/xteink/chapter" and arg("n") in chapters:
+            try:
+                data = xteink.chapter(arg("id"), arg("n"), chapters[arg("n")][1]).read_bytes()
+            except (OSError, ValueError, zipfile.BadZipFile) as e:
+                return self._send(500, str(e).encode(), "text/plain")
+            return self._send_chapter(data)
+        return self._send(404, b"Chapter not found.", "text/plain")
+
+    def _send_chapter(self, data: bytes):
+        """Sends a chapter, or the rest of it when the reader resumes a cut download (Range: bytes=N-)."""
+        match = re.fullmatch(r"bytes=(\d+)-", self.headers.get("Range", ""))
+        start = int(match.group(1)) if match and int(match.group(1)) < len(data) else 0
+        self.send_response(206 if start else 200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(len(data) - start))
+        if start:
+            self.send_header("Content-Range", f"bytes {start}-{len(data) - 1}/{len(data)}")
+        self.end_headers()
+        sent = start
+        try:
+            while sent < len(data):
+                self.wfile.write(data[sent:sent + 16384])
+                sent += 16384
+        except (BrokenPipeError, ConnectionResetError):
+            self.log_message("reader closed the connection near byte %d of %d", sent, len(data))
+
+    def _reader_done(self):
+        """The reader finished a chapter. May arrive late or twice."""
+        # A browser always sends Origin on a cross-site POST; the reader never does.
+        if self._is_remote() or self.headers.get("Origin"):
+            return self._send(403, b"Home network only.", "text/plain")
+        try:
+            form = parse_qs(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 200)).decode())
+            ident, number = form["id"][0], form["n"][0]
+        except (KeyError, ValueError, UnicodeDecodeError):
+            return self._send(400, b"Bad request.", "text/plain")
+        url = reader_url(ident) if ident.isdigit() else None
+        found = reader_chapters(url).get(number) if url else None
+        if found:
+            try:
+                delete_read_chapter(url, found[0])
+            except ValueError:
+                pass  # deleted meanwhile
+        return self._send(200, b"ok", "text/plain")
+
     def do_POST(self):
+        if self.path == "/api/xteink/done":
+            return self._reader_done()
         if not self._authorized():
             return self._locked()
         # JSON content type forces a CORS preflight, so other websites cannot call this blindly.

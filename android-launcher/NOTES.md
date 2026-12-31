@@ -23,7 +23,7 @@ Binary clock, quiet hours, next calendar event, "Now" manga card (from the manga
 ## Build and update
 - Build and publish: `scripts/publish_launcher.sh` (writes `android-launcher/dist/l.apk`).
 - A launchd service serves that folder on port 8777: `scripts/install_apk_service.sh` (remove with `uninstall`).
-- On the phone, settings > "Update launcher" downloads `http://192.168.15.4:8777/l.apk` (or `Julios-Mac-mini.local`) and installs over the current app. LAN only.
+- On the phone, settings > "Update launcher" downloads `http://192.168.15.3:8777/l.apk` (or `Julios-Mac-mini.local`) and installs over the current app. LAN only.
 - The first install of a build that has the Update row must be done by opening the link in the phone browser.
 - The APK embeds the manga server token from `android/local.properties`; keep the service on the home network only.
 

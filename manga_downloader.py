@@ -1274,6 +1274,8 @@ def download_chapter(
         return False
 
     success = images_to_epub(images, output_path, manga_title, chapter_num, cover_data=cover_data)
+    if success:
+        balloons.prepare(Path(output_path))
 
     if not success and tracker and manga_url:
         tracker.update(manga_url, status="error")
