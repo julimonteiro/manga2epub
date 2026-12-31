@@ -1667,7 +1667,7 @@ $("rGuide").onclick = () => {
   guide = !guide; localStorage.setItem("balloonZoom", guide ? "1" : "0");
   if (guide && auto) setAuto(false);
   paintGuide(); hideLens(); guideStep = { img: null, next: 0 };
-  if (guide) { setZoom(1); const img = pageInView(); if (img) { balloonsOf(img).catch(() => {}); img.scrollIntoView({ block: "center" }); } toast("Panel by panel. Tap for next, left edge for back, top for the menu."); }
+  if (guide) { setZoom(1); const img = pageInView(); if (img) { balloonsOf(img).catch(() => {}); img.scrollIntoView({ block: "center" }); } toast("Tap a panel to start from it. Then tap for next, left edge for back."); }
   else toast("Full pages");
 };
 const screenPixels = () => Math.round(Math.min(innerWidth, innerHeight) * devicePixelRatio);
@@ -1710,6 +1710,26 @@ async function guideBack() {
   } catch (e) { toast(e.message); }
   finally { stepping = false; }
 }
+/* with the whole page showing, a tap picks the panel under the finger and reading goes on from it */
+async function guideAt(img, x, y) {
+  if (stepping || !img.matches("img") || !reading) return;
+  stepping = true;
+  try {
+    img.loading = "eager";
+    const [boxes] = await Promise.all([balloonsOf(img), img.decode()]);
+    if (!guide || !reading || !boxes.length) return;
+    const r = img.getBoundingClientRect(), px = (x - r.left) / r.width, py = (y - r.top) / r.height;
+    const off = ([x0, y0, x1, y1]) => Math.hypot(Math.max(x0 - px, 0, px - x1), Math.max(y0 - py, 0, py - y1)); // 0 inside
+    const area = ([x0, y0, x1, y1]) => (x1 - x0) * (y1 - y0);
+    // the panel tapped (the smallest one where they overlap), or the nearest when the tap fell between panels
+    const best = boxes.reduce((a, b, i) => off(b) < off(boxes[a]) || (off(b) === off(boxes[a]) && area(b) < area(boxes[a])) ? i : a, 0);
+    $("reader").classList.add("immersive");
+    guideStep = { img, next: best + 1 };
+    showLens(img, boxes[best]);
+    if (boxes[best + 1]) new Image().src = panelSrc(img, boxes[best + 1]);
+  } catch (e) { toast(e.message); }
+  finally { stepping = false; }
+}
 /* each tap shows the next panel; after the last one of a page comes the first one of the next */
 async function guideTap() {
   let img = $("rLens").hidden ? pageInView() : guideStep.img;
@@ -1749,7 +1769,8 @@ $("pages").addEventListener("click", (e) => {
   }
   if (guide) {
     if (e.clientY < innerHeight * .12) return $("reader").classList.toggle("immersive");
-    if (e.clientX < innerWidth * .22 && !$("rLens").hidden) return guideBack();
+    if ($("rLens").hidden) return guideAt(e.target, e.clientX, e.clientY);
+    if (e.clientX < innerWidth * .22) return guideBack();
     return guideTap();
   }
   const now = Date.now();
