@@ -9,6 +9,7 @@ Usage: python3 balloons.py <chapter.epub> [...]   (computes the positions ahead 
 import hashlib
 import io
 import json
+import os
 import queue
 import re
 import subprocess
@@ -244,7 +245,7 @@ def page(epub: Path, index: int) -> list[list[float]]:
         CACHE_DIR.mkdir(exist_ok=True)
         data = _load(out)
         data[str(index)] = boxes
-        tmp = out.with_suffix(f".{threading.get_ident()}.tmp")
+        tmp = out.with_suffix(f".{os.getpid()}-{threading.get_ident()}.tmp")  # several processes may write at once
         tmp.write_text(json.dumps(data))
         tmp.replace(out)
     return boxes
