@@ -53,7 +53,7 @@ public class MainActivity extends Activity {
         web = new WebView(this);
         web.setBackgroundColor(Color.parseColor("#111318"));
         setContentView(web);
-        offline = new Offline(this);
+        offline = new Offline(this, () -> runOnUiThread(this::connect));
         web.addJavascriptInterface(offline, "Offline");
         web.addJavascriptInterface(new Object() {
             @JavascriptInterface
@@ -159,7 +159,6 @@ public class MainActivity extends Activity {
         offline.offline = true;
         offline.use(last, token());
         web.loadUrl(last);
-        Toast.makeText(this, "Offline: showing saved chapters", Toast.LENGTH_LONG).show();
     }
 
     @Override

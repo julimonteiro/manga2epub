@@ -81,9 +81,9 @@ Open `http://<mac-name>.local:8766` (or the Mac's local IP) from any device on t
 
 **Reader options.** The other buttons in the reader trim the white border around the pages and scroll automatically (tap the page to pause, use - and + for the speed). The screen stays on while reading in the Android app, or in a browser over https. The home screen starts with the chapter you read last.
 
-**Offline reading (Android app).** Opening a chapter saves it and the next two on the phone, and a chapter is removed from the phone once it is read. When neither the home network nor the public address answers, the app opens with the saved chapters; progress and read chapters are sent to the Mac on the next connection.
+**Offline reading (Android app).** Opening a chapter saves it and the next two on the phone, with their sharpened panels (allow some tens of MB per chapter), and a chapter is removed from the phone once it is read. When neither the home network nor the public address answers, the app opens on an Offline screen with a cover grid showing how many chapters of each manga are saved (also under Preferences > Saved on phone): tap a cover to read on, long press it to remove it from the phone; progress and read chapters are sent to the Mac on the next connection.
 
-**Balloon zoom.** The speech balloon button in the reader turns on guided reading (off by default, remembered per device): each tap enlarges the next balloon over the page, the following tap shows the full page again, and after the last balloon the next tap moves to the next page. Tap near the top of the screen for the menu. Balloons are read right to left, joined balloons count as one, and the images and EPUBs are not changed. Positions are computed on the Mac after a chapter is downloaded (or when a page is first read) and cached in `.balloons/`. Detection is heuristic: short or spiky balloons and sound effects can be missed.
+**Panel by panel.** The speech balloon button in the reader turns on guided reading (off by default, remembered per device): the screen shows one panel at a time, each tap moves to the next (a tap near the left edge goes back one), and after the last one comes the next page. Each panel is enlarged and sharpened on the Mac, since the source pages are often narrower than a phone screen (the Android app saves these with the chapter; in a browser they need the Mac). Swipe to see the whole page again, tap near the top for the menu. Panels are read row by row, right to left, and the images and EPUBs are not changed. They are found by the gutters on the Mac after a chapter is downloaded (or when a page is first read) and cached in `.balloons/`; slanted or borderless layouts may be shown in bigger pieces.
 
 The app has no login, so anyone on the same network can use it. Run `python3 webapp.py --host 127.0.0.1` to keep it on this machine only.
 
@@ -194,7 +194,7 @@ make clean
 ```
 manga-kindle/
 ├── manga_downloader.py       # All logic: scraping, download, EPUB, and terminal UI
-├── balloons.py               # Speech balloon detection for the web reader
+├── balloons.py               # Panel and balloon detection for the web reader
 ├── mangas.txt                # List of manga URLs to monitor
 ├── requirements.txt          # Python dependencies
 ├── .python-version           # Python version for pyenv

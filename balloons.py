@@ -22,8 +22,8 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parent
 CACHE_DIR = ROOT / ".balloons"
-CACHE_DAYS = 60
-VERSION = 1
+CACHE_DAYS = 365  # tiny files; redoing a whole library is what costs
+VERSION = 5
 
 _lock = threading.Lock()
 _queue: queue.Queue = queue.Queue()
@@ -121,6 +121,91 @@ def detect(img):
     ordered = [b for band in bands for b in sorted(band, key=lambda b: -b[2])]
     return [tuple(round(v / scale) for v in b) for b in ordered]
 
+def panels(img) -> list[tuple[int, int, int, int]]:
+    """Panel boxes in image pixels, in reading order: the page is cut along gutters, rows first, then right to left."""
+    scale = (1600 if img.width > img.height else 800) / img.width
+    g = img.convert("L").resize((round(img.width * scale), round(img.height * scale)), Image.LANCZOS)
+    white, black = g.point(lambda v: 255 if v > 225 else 0), g.point(lambda v: 255 if v < 30 else 0)
+    min_w, min_h = g.width * 0.12, g.height * 0.08
+    # gutters have the colour of the page margin: a white sky inside a panel on a black page is not one
+    edge = [g.crop(b).resize((1, 1), Image.BOX).getpixel((0, 0))
+            for b in ((0, 0, g.width, 4), (0, g.height - 4, g.width, g.height), (0, 0, 4, g.height), (g.width - 4, 0, g.width, g.height))]
+    paper = white if sorted(edge)[2] > 128 else black
+
+    def gutters(box, vertical, slope=0.0) -> list[tuple[int, int]]:
+        """Runs of lines, straight or tilted by slope, that have the paper colour all across the box. A panel frame
+        crossing a line is enough to rule it out, so white areas inside a panel are not taken for gutters."""
+        width, height = box[2] - box[0], box[3] - box[1]
+        length = width if vertical else height
+        size = (length, 1) if vertical else (1, length)
+        shear = (1, slope, -slope * height / 2, 0, 1, 0) if vertical else (1, 0, 0, slope, 1, -slope * width / 2)
+        part = paper.crop(box)
+        if slope:  # outside the box counts as ink, so a tilted line cannot slip around a frame
+            part = part.transform(part.size, Image.AFFINE, shear, Image.NEAREST, fillcolor=0)
+        line = part.resize(size, Image.BOX).tobytes()
+        runs, start = [], None
+        for i in range(length + 1):
+            clear = i < length and line[i] >= 254
+            if clear and start is None:
+                start = i
+            elif not clear and start is not None:
+                if i - start >= 2:
+                    runs.append((start, i))
+                start = None
+        return runs
+
+    def split(box, vertical):
+        """The pieces of the box between gutters in one direction, or None when there is nothing to cut."""
+        lo, hi = (0, 2) if vertical else (1, 3)
+        length, smallest = box[hi] - box[lo], min_w if vertical else min_h
+        edges, start = [], 0
+        for a, b in gutters(box, vertical):
+            edges.append((start, a))
+            start = b
+        edges.append((start, length))
+        parts = [(a, b) for a, b in edges if b - a >= smallest]
+        if len(parts) > 1 or (parts and parts[0][1] - parts[0][0] < length * 0.97):
+            return [(box[lo] + a, box[lo] + b) for a, b in parts]
+        # no straight gutter: look for a tilted one across the middle of the box
+        across = (box[3] - box[1]) if vertical else (box[2] - box[0])
+        for step in range(1, 18):
+            for slope in (step * 0.02, -step * 0.02):
+                inner = [(a, b) for a, b in gutters(box, vertical, slope) if a >= smallest and b <= length - smallest]
+                if inner:
+                    a, b = max(inner, key=lambda r: r[1] - r[0])
+                    lean = int(abs(slope) * across / 2)  # each piece keeps its whole slanted edge
+                    return [(box[lo], box[lo] + min(a + lean, length)), (box[lo] + max(b - lean, 0), box[hi])]
+        return None
+
+    def cut(box, depth=0):
+        if depth < 6:
+            for vertical in (False, True):
+                parts = split(box, vertical)
+                if parts:
+                    out = []
+                    for a, b in reversed(parts) if vertical else parts:
+                        child = (a, box[1], b, box[3]) if vertical else (box[0], a, box[2], b)
+                        out += cut(child, depth + 1)
+                    return out
+        return [box]
+
+    return [tuple(round(v / scale) for v in b) for b in cut((0, 0, g.width, g.height))]
+
+
+def targets(img) -> list[tuple[int, int, int, int]]:
+    """What the guided reading shows, one at a time: every panel of the page, in reading order. A panel grows to
+    keep whole the balloons that stick out of it."""
+    found, out = detect(img), []
+    for cell in panels(img):
+        if not img.crop(cell).convert("L").point(lambda v: 255 if 30 < v < 225 else 0).getbbox():
+            continue  # a plain white or black area
+        boxes = [cell] + [b for b in found
+                          if cell[0] <= (b[0] + b[2]) / 2 < cell[2] and cell[1] <= (b[1] + b[3]) / 2 < cell[3]]
+        out.append((min(b[0] for b in boxes), min(b[1] for b in boxes),
+                    max(b[2] for b in boxes), max(b[3] for b in boxes)))
+    return out
+
+
 def _pages(epub: Path) -> list[str]:
     with zipfile.ZipFile(epub) as z:
         return sorted(n for n in z.namelist() if re.search(r"/page_\d+\.(jpe?g|png|webp)$", n, re.I))
@@ -154,7 +239,7 @@ def page(epub: Path, index: int) -> list[list[float]]:
         im = Image.open(io.BytesIO(z.read(names[index])))
         im.load()
     boxes = [[round(x0 / im.width, 4), round(y0 / im.height, 4), round(x1 / im.width, 4), round(y1 / im.height, 4)]
-             for x0, y0, x1, y1 in detect(im)]
+             for x0, y0, x1, y1 in targets(im)]
     with _lock:
         CACHE_DIR.mkdir(exist_ok=True)
         data = _load(out)

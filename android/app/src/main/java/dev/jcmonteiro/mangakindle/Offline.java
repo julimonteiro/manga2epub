@@ -33,12 +33,16 @@ import java.util.concurrent.Executors;
  * The web page is the same: its requests are answered from these files. It talks to this class as "Offline".
  */
 public class Offline {
+    private static final int ZOOM = 6; // raise when the Mac changes what the guided reading enlarges
     private final File chapters, shell, pendingFile;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private volatile String base = "", token = "";
     volatile boolean offline = false;
 
-    Offline(Context context) {
+    private final Runnable reconnect;
+
+    Offline(Context context, Runnable reconnect) {
+        this.reconnect = reconnect;
         chapters = new File(context.getFilesDir(), "offline");
         shell = new File(context.getFilesDir(), "shell");
         pendingFile = new File(context.getFilesDir(), "pending.json");
@@ -62,13 +66,13 @@ public class Offline {
         return offline;
     }
 
-    /** list: [{url, file, name}], downloaded one after another. */
+    /** list: [{url, file, name}], downloaded one after another. width: screen pixels, for the sharpened panels. */
     @JavascriptInterface
-    public void save(String list, boolean crop) {
+    public void save(String list, boolean crop, int width) {
         worker.execute(() -> {
             try {
                 JSONArray items = new JSONArray(list);
-                for (int i = 0; i < items.length(); i++) download(items.getJSONObject(i), crop);
+                for (int i = 0; i < items.length(); i++) download(items.getJSONObject(i), crop, width);
                 refreshShell();
             } catch (Exception ignored) {
                 // no connection or no space: the chapter stays unsaved and is retried the next time it is opened
@@ -79,6 +83,28 @@ public class Offline {
     @JavascriptInterface
     public void remove(String url, String file) {
         delete(dir(url, file));
+    }
+
+    /** Every complete chapter on the phone: [{url, file, name, size}]. */
+    @JavascriptInterface
+    public String savedAll() {
+        JSONArray out = new JSONArray();
+        for (JSONObject meta : metas()) {
+            long size = 0;
+            File[] files = dir(meta.optString("url"), meta.optString("file")).listFiles();
+            if (files != null) for (File f : files) size += f.length();
+            try {
+                out.put(new JSONObject().put("url", meta.optString("url")).put("file", meta.optString("file"))
+                        .put("name", meta.optString("name")).put("size", size));
+            } catch (JSONException ignored) {
+            }
+        }
+        return out.toString();
+    }
+
+    @JavascriptInterface
+    public void retry() {
+        reconnect.run();
     }
 
     @JavascriptInterface
@@ -163,11 +189,11 @@ public class Offline {
         }
     }
 
-    private void download(JSONObject item, boolean crop) throws Exception {
+    private void download(JSONObject item, boolean crop, int width) throws Exception {
         String url = item.getString("url"), file = item.getString("file");
         File target = dir(url, file);
         JSONObject old = meta(target);
-        if (old != null && old.optBoolean("crop") == crop) return;
+        if (old != null && old.optBoolean("crop") == crop && old.optInt("zoom") == ZOOM) return;
         File tmp = new File(chapters, target.getName() + ".tmp");
         delete(tmp);
         tmp.mkdirs();
@@ -176,13 +202,28 @@ public class Offline {
         for (int i = 0; i < pages; i++) {
             String page = q + "&i=" + i + (crop ? "&crop=1" : "");
             write(new File(tmp, "p" + i), fetch("/page" + page));
-            write(new File(tmp, "b" + i), fetch("/api/balloons" + page));
+            byte[] positions = fetch("/api/balloons" + page);
+            write(new File(tmp, "b" + i), positions);
+            JSONArray boxes = new JSONObject(new String(positions, StandardCharsets.UTF_8)).getJSONArray("boxes");
+            for (int n = 0; n < boxes.length(); n++) {
+                JSONArray box = boxes.getJSONArray(n);
+                String corners = box.getDouble(0) + "," + box.getDouble(1) + "," + box.getDouble(2) + "," + box.getDouble(3);
+                write(new File(tmp, panelName(String.valueOf(i), corners)),
+                        fetch("/api/panel" + page + "&box=" + corners + "&w=" + width));
+            }
         }
         JSONObject meta = new JSONObject().put("url", url).put("file", file)
-                .put("name", item.optString("name", file)).put("pages", pages).put("crop", crop);
+                .put("name", item.optString("name", file)).put("pages", pages).put("crop", crop).put("zoom", ZOOM);
         write(new File(tmp, "meta.json"), meta.toString().getBytes(StandardCharsets.UTF_8));
         delete(target);
         if (!tmp.renameTo(target)) delete(tmp);
+    }
+
+    /** File of one sharpened panel; the corners are compared as numbers, however they were written. */
+    private static String panelName(String page, String corners) {
+        StringBuilder name = new StringBuilder("s").append(page);
+        for (String v : corners.split(",")) name.append('-').append(Math.round(Double.parseDouble(v) * 10000));
+        return name.toString();
     }
 
     /* ---- answering the page ---- */
@@ -194,7 +235,9 @@ public class Offline {
         String path = uri.getPath() == null || uri.getPath().isEmpty() ? "/" : uri.getPath();
         String url = uri.getQueryParameter("url"), file = uri.getQueryParameter("file");
 
-        if (path.equals("/page") || path.equals("/api/pages") || path.equals("/api/balloons")) {
+        // connected, the positions come from the Mac, which may have better ones than the saved copy
+        if (!offline && path.equals("/api/balloons")) return null;
+        if (path.equals("/page") || path.equals("/api/pages") || path.equals("/api/balloons") || path.equals("/api/panel")) {
             if (url == null || file == null) return null;
             File dir = dir(url, file);
             JSONObject meta = meta(dir);
@@ -204,9 +247,16 @@ public class Offline {
             if (!offline && meta.optBoolean("crop") != "1".equals(uri.getQueryParameter("crop"))) return null;
             String i = uri.getQueryParameter("i");
             if (i == null || !i.matches("\\d+")) return null;
-            boolean image = path.equals("/page");
-            File f = new File(dir, (image ? "p" : "b") + i);
-            return f.exists() ? file(f, image ? "image/jpeg" : "application/json") : null;
+            boolean image = !path.equals("/api/balloons");
+            String name = (path.equals("/page") ? "p" : "b") + i;
+            if (path.equals("/api/panel")) {
+                String corners = uri.getQueryParameter("box");
+                if (corners == null || !corners.matches("[0-9.]+(,[0-9.]+){3}")) return null;
+                name = panelName(i, corners);
+            }
+            File f = new File(dir, name);
+            if (f.exists()) return file(f, image ? "image/jpeg" : "application/json");
+            return offline ? missing() : null;
         }
         if (!offline) return null;
         switch (path) {

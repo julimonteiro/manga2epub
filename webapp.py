@@ -30,7 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from PIL import Image
+from PIL import Image, ImageFilter
 
 import balloons
 import manga_downloader as md
@@ -378,6 +378,23 @@ def trim_balloons(data: bytes, boxes: list[list[float]]) -> list[list[float]]:
              fit(x1, im.width, left, right), fit(y1, im.height, top, bottom)] for x0, y0, x1, y1 in boxes]
 
 
+def sharp_panel(data: bytes, box: list[float], width: int) -> bytes:
+    """One panel enlarged to the screen width and sharpened: the phone's own stretching looks blurred."""
+    im = Image.open(io.BytesIO(data)).convert("RGB")
+    x0, y0, x1, y1 = (min(max(v, 0.0), 1.0) for v in box)
+    part = im.crop((int(x0 * im.width), int(y0 * im.height), round(x1 * im.width), round(y1 * im.height)))
+    if part.width < 1 or part.height < 1:
+        raise ValueError("Empty panel.")
+    scale = min(max(width, 1), 1600) / part.width
+    scale = min(scale, 3, 3000 / part.height)
+    if scale > 1:
+        part = part.resize((round(part.width * scale), round(part.height * scale)), Image.LANCZOS)
+        part = part.filter(ImageFilter.UnsharpMask(radius=2, percent=110, threshold=2))
+    out = io.BytesIO()
+    part.save(out, "JPEG", quality=92)
+    return out.getvalue()
+
+
 def delete_read_chapter(url: str, file: str) -> dict:
     """Delete the EPUB of a chapter that was fully read. The download history keeps the
     chapter, so the downloader does not fetch it again."""
@@ -673,7 +690,7 @@ class Handler(BaseHTTPRequestHandler):
             if url not in md.read_mangas_file():
                 return self._json(404, {"error": "Manga not in the list."})
             self._json(200, {"chapters": list_chapter_files(url)})
-        elif parsed.path in ("/api/pages", "/page", "/api/balloons"):
+        elif parsed.path in ("/api/pages", "/page", "/api/balloons", "/api/panel"):
             query = parse_qs(parsed.query)
             url = query.get("url", [""])[0]
             path = chapter_paths(url).get(query.get("file", [""])[0]) if url in md.read_mangas_file() else None
@@ -692,6 +709,11 @@ class Handler(BaseHTTPRequestHandler):
                 data, ctype = read_page(path, index)
                 if trim:
                     data, ctype = trim_page(data)
+                if parsed.path == "/api/panel":
+                    box = [float(v) for v in query.get("box", [""])[0].split(",")]
+                    if len(box) != 4:
+                        raise ValueError("Bad box.")
+                    data, ctype = sharp_panel(data, box, int(query.get("w", ["0"])[0])), "image/jpeg"
                 self.send_response(200)
                 self.send_header("Content-Type", ctype)
                 self.send_header("Content-Length", str(len(data)))

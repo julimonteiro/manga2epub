@@ -222,6 +222,15 @@ dialog::backdrop { background: var(--scrim); }
 .appbar.clear { background: transparent; position: absolute; left: 0; right: 0; }
 .appbar h2 { margin: 0; flex: 1; font-size: 20px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .appbar .sub { font-size: 12px; color: var(--on-variant); }
+#offlineDlg .appbar h2 { padding-left: 12px; }
+#offlineDlg .appbar .sub { padding-right: 16px; }
+#offBody { padding: 4px 16px calc(24px + env(safe-area-inset-bottom)); max-width: 640px; margin: 0 auto; }
+#offGrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+@media (min-width: 560px) { #offGrid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; } }
+.card.armed::after { content: "Tap again to remove"; position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; padding: 8px; text-align: center; font-size: 13px; font-weight: 600; color: #fff; background: rgba(147,0,10,.85); }
+.offnet { display: flex; align-items: center; gap: 12px; margin-top: 20px; color: var(--on-variant); font-size: 13.5px; }
+.offnet span { flex: 1; }
+.offnet .btn { width: auto; height: 40px; padding: 0 16px; font-size: 13.5px; }
 
 /* manga details (like Mihon's header) */
 .resume { display: flex; gap: 14px; align-items: center; width: calc(100% - 32px); margin: 0 16px 14px; padding: 14px; border: 0; border-radius: 24px; background: var(--c-highest); color: inherit; font: inherit; text-align: left; }
@@ -274,8 +283,9 @@ dialog::backdrop { background: var(--scrim); }
 #rSpeed button { width: 40px; height: 40px; border: 0; border-radius: 99px; background: rgba(255,255,255,.12); color: inherit; font-size: 20px; }
 #rSpeed span { min-width: 34px; text-align: center; font-variant-numeric: tabular-nums; }
 #reader .bar .icon[aria-pressed="true"] { background: var(--primary); color: #111318; border-radius: 99px; }
-#rLens { position: fixed; inset: 0; z-index: 1; background: rgba(0,0,0,.45); pointer-events: none; }
-#rLens div { position: absolute; border-radius: 14px; background-color: #fff; background-repeat: no-repeat; box-shadow: 0 8px 32px rgba(0,0,0,.6); transition: transform .18s ease-out; }
+#rLens { position: fixed; inset: 0; z-index: 1; background: rgba(0,0,0,.86); pointer-events: none; }
+#rLens div { position: absolute; background-repeat: no-repeat; border-radius: 6px; animation: lens .26s cubic-bezier(.2,0,0,1); }
+@keyframes lens { from { opacity: 0; transform: scale(.94); } }
 #pages { width: calc(min(100vw, 900px) * var(--z, 1)); margin: 0 auto; }
 #pages img { display: block; width: 100%; height: auto; min-height: 60vh; background: #111; }
 #pages .sep { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 44px 20px; background: #111318; color: #c4c6d0; text-align: center; }
@@ -661,6 +671,11 @@ img { max-width: 100%; }
   <div id="selBar" hidden><span id="selCount">0 selected</span><button class="btn text" id="selAll">All</button><button class="btn" id="selGo" disabled>Mark read</button></div>
 </dialog>
 
+<dialog id="offlineDlg" class="screen">
+  <div class="appbar"><button class="icon" id="offlineClose" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button><h2 id="offTitle">Offline</h2><span class="sub" id="offSize"></span></div>
+  <div id="offBody"></div>
+</dialog>
+
 <dialog id="prefDlg"><div class="sheet">
   <div class="grab"></div>
   <h2>Preferences</h2>
@@ -669,6 +684,10 @@ img { max-width: 100%; }
   <div class="set" id="notifyRow">
     <div class="t"><b>New chapter alerts</b><small id="notifyHint">A notification when a manga you follow gets new chapters, while the app is open in the background.</small></div>
     <button class="sw" id="notifySw" role="switch" aria-checked="false" aria-label="New chapter alerts"><i></i></button>
+  </div>
+  <div class="set" id="savedRow" hidden>
+    <div class="t"><b>Saved on phone</b><small>Chapters you can read without the Mac.</small></div>
+    <button class="btn tonal sm" id="savedBtn">View</button>
   </div>
   <div class="set" id="installRow" hidden>
     <div class="t"><b>Install app</b><small>Add Manga Kindle to your home screen.</small></div>
@@ -690,7 +709,7 @@ img { max-width: 100%; }
 </div></dialog>
 
 <dialog id="reader">
-  <div class="bar"><button class="icon" id="readerClose" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button><b id="rTitle"></b><button class="icon" id="rCrop" aria-label="Trim white borders" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M6 2v16h16M2 6h16v16"/></svg></button><button class="icon" id="rAuto" aria-label="Auto scroll" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M7 6l5 5 5-5M7 13l5 5 5-5"/></svg></button><button class="icon" id="rGuide" aria-label="Balloon zoom" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H11l-5 4v-4H4z"/></svg></button><span class="zoom" id="rZoom" hidden></span><span id="rCount"></span></div>
+  <div class="bar"><button class="icon" id="readerClose" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button><b id="rTitle"></b><button class="icon" id="rCrop" aria-label="Trim white borders" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M6 2v16h16M2 6h16v16"/></svg></button><button class="icon" id="rAuto" aria-label="Auto scroll" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M7 6l5 5 5-5M7 13l5 5 5-5"/></svg></button><button class="icon" id="rGuide" aria-label="Panel by panel" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H11l-5 4v-4H4z"/></svg></button><span class="zoom" id="rZoom" hidden></span><span id="rCount"></span></div>
   <div id="pages"></div>
   <div id="rProg"></div>
   <div id="rLens" hidden><div></div></div>
@@ -1528,7 +1547,7 @@ async function startReading(url, order, first) {
   $("reader").classList.remove("immersive"); $("rProg").style.width = "0";
   $("reader").showModal(); $("reader").scrollTop = 0; keepAwake(true);
   const r = reading = { url, order, first, chs: [], all: [], done: new Set(), loading: false };
-  if (phone && !phone.isOffline()) phone.save(JSON.stringify(order.slice(first, first + 3).map((o) => ({ url, file: o.file, name: o.name }))), crop);
+  if (phone && !phone.isOffline()) phone.save(JSON.stringify(order.slice(first, first + 3).map((o) => ({ url, file: o.file, name: o.name }))), crop, screenPixels());
   $("pages").innerHTML = "";
   const saved = getProg(url, order[first].file);
   // pages up to the resume point load eagerly so scrolling there is not thrown off by lazy placeholders
@@ -1648,50 +1667,79 @@ $("rGuide").onclick = () => {
   guide = !guide; localStorage.setItem("balloonZoom", guide ? "1" : "0");
   if (guide && auto) setAuto(false);
   paintGuide(); hideLens(); guideStep = { img: null, next: 0 };
-  if (guide) { setZoom(1); const img = pageInView(); if (img) { balloonsOf(img).catch(() => {}); img.scrollIntoView({ block: "center" }); } toast("Balloon zoom on. Tap to read, tap the top for the menu."); }
-  else toast("Balloon zoom off");
+  if (guide) { setZoom(1); const img = pageInView(); if (img) { balloonsOf(img).catch(() => {}); img.scrollIntoView({ block: "center" }); } toast("Panel by panel. Tap for next, left edge for back, top for the menu."); }
+  else toast("Full pages");
 };
+const screenPixels = () => Math.round(Math.min(innerWidth, innerHeight) * devicePixelRatio);
+const panelSrc = (img, box) => `${img.getAttribute("src").replace("/page?", "/api/panel?")}&box=${box.join(",")}&w=${screenPixels()}`;
 function showLens(img, box) {
-  const r = img.getBoundingClientRect(), pad = 4;
-  const x = r.left + box[0] * r.width - pad, y = r.top + box[1] * r.height - pad;
-  const w = (box[2] - box[0]) * r.width + pad * 2, h = (box[3] - box[1]) * r.height + pad * 2;
-  const k = Math.max(1, Math.min(3, (innerWidth * .94) / w, (innerHeight * .7) / h));
-  const bw = w * k, bh = h * k; // centred on the balloon, pushed back inside the screen
-  const left = Math.min(innerWidth - bw - 8, Math.max(8, x + w / 2 - bw / 2));
-  const top = Math.min(innerHeight - bh - 8, Math.max(8, y + h / 2 - bh / 2));
-  const lens = $("rLens").firstElementChild;
+  const r = img.getBoundingClientRect();
+  const x = box[0] * r.width, y = box[1] * r.height;
+  const w = (box[2] - box[0]) * r.width, h = (box[3] - box[1]) * r.height;
+  const k = Math.min((innerWidth - 12) / w, (innerHeight - 24) / h); // a little air around the panel
+  const lens = document.createElement("div"); // a new element each time, so it fades in
   Object.assign(lens.style, {
-    left: `${left}px`, top: `${top}px`, width: `${bw}px`, height: `${bh}px`,
+    left: `${(innerWidth - w * k) / 2}px`, top: `${(innerHeight - h * k) / 2}px`, width: `${w * k}px`, height: `${h * k}px`,
     backgroundImage: `url("${img.getAttribute("src")}")`, backgroundSize: `${r.width * k}px ${r.height * k}px`,
-    backgroundPosition: `${-(x - r.left) * k}px ${-(y - r.top) * k}px`,
-    transition: "none", transform: `translate(${x + w / 2 - left - bw / 2}px, ${y + h / 2 - top - bh / 2}px) scale(${1 / k})`,
+    backgroundPosition: `${-x * k}px ${-y * k}px`,
   });
+  $("rLens").replaceChildren(lens);
   $("rLens").hidden = false;
-  lens.getBoundingClientRect(); // apply the start position before animating
-  lens.style.transition = ""; lens.style.transform = "";
+  // the sharpened version (saved on the phone or made by the Mac) replaces the stretched one as soon as it arrives
+  const sharp = new Image(), src = panelSrc(img, box);
+  sharp.onload = () => Object.assign(lens.style, { backgroundImage: `url("${src}")`, backgroundSize: "100% 100%", backgroundPosition: "0 0" });
+  sharp.src = src;
 }
-async function guideTap() {
-  if (!$("rLens").hidden) return hideLens();
-  const seen = pageInView(); if (!seen || stepping) return;
-  if (guideStep.img !== seen) guideStep = { img: seen, next: 0 };
+/* one panel back, going to the end of the page before when needed */
+async function guideBack() {
+  if (stepping || !guideStep.img || !reading) return;
   stepping = true;
   try {
-    const boxes = await balloonsOf(seen);
-    if (!guide || guideStep.img !== seen || !reading) return;
-    $("reader").classList.add("immersive");
-    const after = reading.all[reading.all.indexOf(seen) + 1];
-    if (after) balloonsOf(after).catch(() => {});
-    if (guideStep.next < boxes.length) {
-      seen.scrollIntoView({ block: "center" });
-      showLens(seen, boxes[guideStep.next++]);
-    } else if (after) {
-      after.scrollIntoView({ block: "center" });
-      guideStep = { img: after, next: 0 };
+    let img = guideStep.img, at = guideStep.next - 2; // next - 1 is the panel on screen
+    while (at < 0) {
+      img = reading.all[reading.all.indexOf(img) - 1];
+      if (!img) return;
+      img.loading = "eager";
+      const [boxes] = await Promise.all([balloonsOf(img), img.decode()]);
+      at = boxes.length - 1;
     }
+    const boxes = await balloonsOf(img);
+    guideStep = { img, next: at + 1 };
+    img.scrollIntoView({ block: "center" });
+    showLens(img, boxes[at]);
   } catch (e) { toast(e.message); }
   finally { stepping = false; }
 }
-$("reader").addEventListener("touchmove", hideLens, { passive: true });
+/* each tap shows the next panel; after the last one of a page comes the first one of the next */
+async function guideTap() {
+  let img = $("rLens").hidden ? pageInView() : guideStep.img;
+  if (!img || stepping) return;
+  stepping = true;
+  try {
+    while (img) {
+      if (guideStep.img !== img) guideStep = { img, next: 0 };
+      img.loading = "eager";
+      const [boxes] = await Promise.all([balloonsOf(img), img.decode()]);
+      if (!guide || !reading) return;
+      $("reader").classList.add("immersive");
+      img.scrollIntoView({ block: "center" });
+      const after = reading.all[reading.all.indexOf(img) + 1];
+      if (after) balloonsOf(after).catch(() => {});
+      if (guideStep.next < boxes.length) {
+        showLens(img, boxes[guideStep.next++]);
+        if (boxes[guideStep.next]) new Image().src = panelSrc(img, boxes[guideStep.next]); // the next one, ahead of the tap
+        return;
+      }
+      img = after;
+    }
+    hideLens(); // nothing left to show
+  } catch (e) { hideLens(); toast(e.message); }
+  finally { stepping = false; }
+}
+/* a swipe leaves the panel and shows the page again; a finger that only trembles on a tap does not */
+let touchY = 0;
+$("reader").addEventListener("touchstart", (e) => { touchY = e.touches[0].clientY; }, { passive: true });
+$("reader").addEventListener("touchmove", (e) => { if (Math.abs(e.touches[0].clientY - touchY) > 24) hideLens(); }, { passive: true });
 $("reader").addEventListener("wheel", hideLens, { passive: true });
 $("reader").addEventListener("close", () => { hideLens(); guideStep = { img: null, next: 0 }; balloonCache.clear(); });
 $("pages").addEventListener("click", (e) => {
@@ -1700,7 +1748,8 @@ $("pages").addEventListener("click", (e) => {
     paused = !paused; return toast(paused ? "Paused" : "Scrolling");
   }
   if (guide) {
-    if (e.clientY < innerHeight * .12 && $("rLens").hidden) return $("reader").classList.toggle("immersive");
+    if (e.clientY < innerHeight * .12) return $("reader").classList.toggle("immersive");
+    if (e.clientX < innerWidth * .22 && !$("rLens").hidden) return guideBack();
     return guideTap();
   }
   const now = Date.now();
@@ -1747,6 +1796,7 @@ async function finishReading() {
     if (n) toast(n === 1 ? "Chapter read and deleted" : `${n} chapters read and deleted`);
   }
   paintProgress();
+  if ($("offlineDlg").open) paintOffline();
 }
 $("reader").addEventListener("close", finishReading); // also covers Esc / back gesture
 $("chaptersClose").onclick = () => {
@@ -1789,10 +1839,57 @@ $("addGo").onclick = async () => {
 };
 
 applyTheme();
+/* what can be read without the Mac; opens by itself when the app starts without it */
+let offList = [];
+async function paintOffline() {
+  offList = JSON.parse(phone.savedAll());
+  const bytes = offList.reduce((n, c) => n + c.size, 0);
+  $("offTitle").textContent = phone.isOffline() ? "Offline" : "Saved on phone";
+  $("offSize").textContent = offList.length ? `${plural(offList.length, "chapter")} · ${Math.ceil(bytes / 1e6)} MB` : "";
+  offList.sort((a, b) => a.file.localeCompare(b.file));
+  const byManga = new Map();
+  offList.forEach((c) => byManga.set(c.url, [...(byManga.get(c.url) || []), c]));
+  const cards = [...byManga].map(([url, saved]) => {
+    const title = saved[0].file.replace(/\.epub$/i, "").replace(/^.*?\s-\s/, "");
+    return `<button class="card" data-manga="${esc(url)}">${cover({ url, has_cover: true })}<span class="badge">${saved.length}</span><div class="shade"><span>${esc(title)}</span></div></button>`;
+  });
+  const net = phone.isOffline() ? '<div class="offnet"><span>No connection to the Mac</span><button class="btn tonal" id="offRetry">Try again</button></div>' : "";
+  $("offBody").innerHTML = (cards.length ? `<div id="offGrid">${cards.join("")}</div>` : '<div class="note"><b>Nothing saved yet</b>Open a chapter while connected to keep it here.</div>') + net;
+}
+async function openOfflineScreen() {
+  $("offlineClose").hidden = phone.isOffline(); // offline, there is nothing behind this screen
+  if (!$("offlineDlg").open) $("offlineDlg").showModal();
+  await paintOffline();
+}
+$("offlineClose").onclick = () => $("offlineDlg").close();
+/* a tap reads on from the first chapter not finished; a long press offers to remove the manga from the phone */
+$("offBody").addEventListener("contextmenu", (e) => {
+  const card = e.target.closest("[data-manga]"); if (!card) return;
+  e.preventDefault(); card.classList.add("armed");
+});
+$("offBody").addEventListener("click", async (e) => {
+  if (e.target.closest("#offRetry")) { toast("Looking for the Mac…"); return phone.retry(); }
+  const card = e.target.closest("[data-manga]"); if (!card) return;
+  const url = card.dataset.manga, saved = offList.filter((c) => c.url === url);
+  if (card.classList.contains("armed")) {
+    saved.forEach((c) => phone.remove(c.url, c.file));
+    return paintOffline();
+  }
+  progress = (await api(`/api/progress?url=${encodeURIComponent(url)}`).catch(() => ({ progress: {} }))).progress;
+  const at = saved.findIndex((c) => { const p = progress[c.file]; return !p || p.page < p.total - 1; });
+  startReading(url, saved.map((c) => ({ file: c.file, name: shortName(c.name) })), Math.max(at, 0));
+});
+if (phone && phone.savedAll) {
+  $("savedRow").hidden = false;
+  $("savedBtn").onclick = () => { $("prefDlg").close(); openOfflineScreen(); };
+  if (phone.isOffline()) openOfflineScreen();
+}
+
 /* The Android app calls this on the back gesture. True when there was somewhere to go back to. */
 window.appBack = () => {
   while (dialogTrail.length && !dialogTrail[dialogTrail.length - 1].open) dialogTrail.pop();
   const dlg = dialogTrail[dialogTrail.length - 1];
+  if (dlg && dlg.id === "offlineDlg" && phone && phone.isOffline()) return false; // leave the app
   if (dlg) {
     if (!$("rLens").hidden) hideLens();
     else if (dlg.id === "chaptersDlg" && selecting) setSelecting(false);
